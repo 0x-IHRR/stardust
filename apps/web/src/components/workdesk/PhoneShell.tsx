@@ -16,6 +16,8 @@ import { useEnvironment, usePrimaryEnvironmentId } from "~/state/environments";
 import { useAtomCommand } from "~/state/use-atom-command";
 import { environmentCatalog } from "~/connection/catalog";
 import { useVisibleThreadShells } from "~/state/entities";
+import { useOrgSnapshot } from "~/state/organization";
+import { useMessages } from "gt-react";
 import { useTaskBoard } from "~/taskBoard";
 import {
   ConnectionStatusDot,
@@ -33,8 +35,10 @@ import {
   useWorkdeskRows,
 } from "./useWorkdesk";
 import { useWorkdeskStore } from "./workdeskStore";
-import { useAssistantMascotStates } from "./AssistantAvatar";
-import { mascotId } from "./assistantMascotState";
+import { StardustMark } from "../sidebar/StardustMark";
+import { AssistantAvatar, useAssistantMascotStates } from "./AssistantAvatar";
+import { hasUsedAssistants } from "./assistantUse";
+import { botRoleText } from "./botRoleText";
 import { botShortState } from "./workdeskTeamLogic";
 import { PhoneContext } from "./phoneContext";
 import { leaveWorkbenchOverlays } from "./workdeskActions";
@@ -57,7 +61,7 @@ const statusNames = {
 };
 
 export function PhoneShell({ children }: { children: ReactNode }) {
-  const [tab, setTab] = useState<Tab>("chat");
+  const [selectedTab, setTab] = useState<Tab>("chat");
   const [drawer, setDrawer] = useState(false);
   const [fromTodos, setFromTodos] = useState(false);
   const [detail, setDetail] = useState<DeskEntry | null>(null);
@@ -81,6 +85,11 @@ export function PhoneShell({ children }: { children: ReactNode }) {
   const { chief, others } = sortBots(snapshot.bots);
   const bot = owner ?? context?.bot ?? row?.bot ?? chief;
   const states = useAssistantMascotStates();
+  const m = useMessages();
+  // Hidden until the server answers, so the tab never shows and then disappears.
+  const org = useOrgSnapshot();
+  const usesAssistants = org.live && hasUsedAssistants(org.snapshot, threads, primary);
+  const tab = selectedTab === "assistants" && !usesAssistants ? "chat" : selectedTab;
   const openBot = useOpenBotThread();
   const openThread = useOpenWorkThread();
   const { handleNewThread, defaultProjectRef } = useHandleNewThread();
@@ -149,7 +158,8 @@ export function PhoneShell({ children }: { children: ReactNode }) {
   const chat = tab === "chat";
   const bots = chief ? [chief, ...others] : others;
   const title = thread?.title || context?.title || (ref ? bot?.name : "新会话") || "星尘";
-  const subtitle = bot?.name === title ? bot?.role?.split(/[、，。]/)[0] || bot?.name : bot?.name;
+  const subtitle =
+    bot?.name === title ? botRoleText(bot.role, m).split(/[、，。]|, /)[0] || bot.name : bot?.name;
   return (
     <PhoneContext value={true}>
       <div data-phone-shell="">
@@ -168,14 +178,12 @@ export function PhoneShell({ children }: { children: ReactNode }) {
               <ChevronLeft />
             </button>
           )}
-          {chat && (
-            <img
-              alt=""
-              width={28}
-              height={28}
-              src={"/assistant-mascots/" + (bot ? mascotId(bot) : "xingbao") + ".webp"}
-            />
-          )}
+          {chat &&
+            (usesAssistants && bot ? (
+              <AssistantAvatar bot={bot} state={states.get(bot.id)} size={28} />
+            ) : (
+              <StardustMark className="size-7 shrink-0" />
+            ))}
           <button
             type="button"
             className="phone-title"
@@ -226,17 +234,12 @@ export function PhoneShell({ children }: { children: ReactNode }) {
                     void openBot(b);
                   }}
                 >
-                  <img
-                    width={44}
-                    height={44}
-                    alt=""
-                    src={"/assistant-mascots/" + mascotId(b) + ".webp"}
-                  />
+                  <AssistantAvatar bot={b} state={states.get(b.id)} size={44} />
                   <span>
                     <strong>{b.name}</strong>
                     <small>
                       {botShortState(b, snapshot, nowMs, states.get(b.id))}
-                      {(item?.title || b.role) && " · " + (item?.title || b.role)}
+                      {(item?.title || b.role) && " · " + (item?.title || botRoleText(b.role, m))}
                     </small>
                   </span>
                   <ChevronRight />
@@ -278,26 +281,28 @@ export function PhoneShell({ children }: { children: ReactNode }) {
             ))}
             {!todos.length && !unfinished.length && (
               <div className="phone-empty">
-                <img width={56} alt="" src="/assistant-mascots/xingbao.webp" />
+                <StardustMark className="size-14" />
                 都处理完了
               </div>
             )}
           </section>
         )}
         <nav aria-label="手机工作台">
-          {tabs.map(([id, label, Icon]) => (
-            <button
-              type="button"
-              data-phone-tab={id}
-              key={id}
-              aria-pressed={tab === id}
-              onClick={() => setTab(id)}
-            >
-              <Icon size={22} strokeWidth={1.7} />
-              {label}
-              {id === "todo" && count > 0 && <b>{count}</b>}
-            </button>
-          ))}
+          {tabs
+            .filter(([id]) => id !== "assistants" || usesAssistants)
+            .map(([id, label, Icon]) => (
+              <button
+                type="button"
+                data-phone-tab={id}
+                key={id}
+                aria-pressed={tab === id}
+                onClick={() => setTab(id)}
+              >
+                <Icon size={22} strokeWidth={1.7} />
+                {label}
+                {id === "todo" && count > 0 && <b>{count}</b>}
+              </button>
+            ))}
         </nav>
         <Dialog open={drawer} onOpenChange={setDrawer}>
           <DialogPopup className="phone-sheet" bottomStickOnMobile={false}>

@@ -47,7 +47,7 @@ import { useUiStateStore } from "../../uiStateStore";
 import { useHandleNewThread } from "../../hooks/useHandleNewThread";
 import { useSnoozeWakeClock } from "../Sidebar.logic";
 import type { OrcaBot } from "../orcaSidebar/orcaBotLogic";
-import { CHIEF_BUTLER_MODEL, useOrcaBotStore } from "../orcaSidebar/orcaBotStore";
+import { useOrcaBotStore } from "../orcaSidebar/orcaBotStore";
 import { focusTaskBoardItem, requestTaskBoardCard, useTaskBoard } from "../../taskBoard";
 import { useRightPanelStore } from "../../rightPanelStore";
 import { useThreadRouteTarget } from "../../hooks/useThreadRouteTarget";
@@ -206,14 +206,6 @@ function botModelSelection(
   if (bot.modelSelection) return bot.modelSelection;
   const withModels = providers.filter((provider) => provider.models.length > 0);
   const usable = withModels.filter((provider) => provider.enabled);
-  if (bot.isChief) {
-    const chief = [...usable, ...withModels].find(
-      (provider) =>
-        provider.driver === CHIEF_BUTLER_MODEL.driver &&
-        provider.models.some((model) => model.slug === CHIEF_BUTLER_MODEL.model),
-    );
-    if (chief) return { instanceId: chief.instanceId, model: CHIEF_BUTLER_MODEL.model } as never;
-  }
   if (projectDefault) return projectDefault;
   const first = usable[0] ?? withModels[0];
   if (first) return { instanceId: first.instanceId, model: first.models[0]!.slug } as never;
@@ -409,7 +401,6 @@ export function useOpenBotThread(
     // remembered as the Bot's, still with nothing in the composer.
     const created = await handleNewThread(scopeProjectRef(project.environmentId, project.id), {
       forceNew: true,
-      ...(bot.isChief ? { preferredModel: CHIEF_BUTLER_MODEL } : {}),
     });
     if (!created) return;
     prefillDraft(created.draftId);

@@ -1,5 +1,7 @@
-import {isSkipped} from "../workdesk/workdeskInbox";
+import { isSkipped } from "../workdesk/workdeskInbox";
 import { SidebarAssistantAvatar } from "../workdesk/SidebarAssistantAvatar";
+import { botRoleText } from "../workdesk/botRoleText";
+import { useMessages } from "gt-react";
 import {
   scopedProjectKey,
   scopedThreadKey,
@@ -74,6 +76,7 @@ const GLASS_PILL_BAR_CLASS =
 export function OrcaCommandOverlay() {
   const text = useUiText();
   const mascotStates = useAssistantMascotStates();
+  const m = useMessages();
   const activePanel = useOrcaBotStore((state) => state.activePanel);
   const setActivePanel = useOrcaBotStore((state) => state.setActivePanel);
   const bots = useOrcaBotStore((state) => state.bots);
@@ -542,7 +545,9 @@ export function OrcaCommandOverlay() {
     const dutyTasks = new Map(allTasks.map((task) => [String(task.id), task]));
     const attention = (task: ScheduledTask | undefined) =>
       task?.blockedByPolicy ||
-      (task?.lastRunStatus === "failed" && !isSkipped(task.lastRunError) && !task.lastRunError?.startsWith("等待自动重试（")
+      (task?.lastRunStatus === "failed" &&
+      !isSkipped(task.lastRunError) &&
+      !task.lastRunError?.startsWith("等待自动重试（")
         ? task.lastRunError || text("The last run did not finish.")
         : undefined);
     const activeCount =
@@ -678,12 +683,16 @@ export function OrcaCommandOverlay() {
                         result.environmentId === automationEnvironmentId &&
                         result.source.scheduledTaskId === task.id,
                     );
-                  const status = isSkipped(task.lastRunError)?"已跳过":task.lastRunError?.startsWith("等待自动重试（")?task.lastRunError:{
-                    never: text("Not run yet"),
-                    running: text("Currently running"),
-                    succeeded: text("Run complete"),
-                    failed: text("Run failed"),
-                  }[task.lastRunStatus];
+                  const status = isSkipped(task.lastRunError)
+                    ? "已跳过"
+                    : task.lastRunError?.startsWith("等待自动重试（")
+                      ? task.lastRunError
+                      : {
+                          never: text("Not run yet"),
+                          running: text("Currently running"),
+                          succeeded: text("Run complete"),
+                          failed: text("Run failed"),
+                        }[task.lastRunStatus];
                   return (
                     <WorkdeskAutomationCard
                       key={task.id}
@@ -922,7 +931,7 @@ export function OrcaCommandOverlay() {
           </span>
           {bot.role.trim() ? (
             <span className="block truncate text-[12px] text-muted-foreground">
-              {bot.role.trim().split("\n")[0]}
+              {botRoleText(bot.role.trim(), m).split("\n")[0]}
             </span>
           ) : null}
         </span>

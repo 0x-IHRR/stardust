@@ -13554,5 +13554,9 @@
   "9d7651c4cfa133b9": "オフ：従来の会話。オン：アシスタントが作業を割り振り、進み具合を追います。",
   "386df12b36852d98": "アシスタントモードをオンにする",
   "2987161d09cb761f": "アシスタントモードをオフにする",
-  "2ef35d8c73bd348a": "アシスタント ボット 従来のサイドバー 会話 委任"
+  "2ef35d8c73bd348a": "アシスタント ボット 従来のサイドバー 会話 委任",
+  "1009abb7651a1059": "Plans your tasks, tracks progress, and asks when you need to decide",
+  "0f9e6eae420d6b99": "Packages and checks new versions, and asks before releasing",
+  "6696a4c774868807": "Writes articles and social posts, and schedules publishing",
+  "f7f158cb51ae4a16": "Watches for updates to similar tools and checks your computer and services"
 }

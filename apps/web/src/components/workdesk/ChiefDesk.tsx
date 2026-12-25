@@ -6,6 +6,8 @@ import { EvidenceText, URL_PATTERN } from "./EvidenceText";
 
 import { StarActivity } from "../StarActivity";
 import { uiText } from "../../i18n";
+import { useMessages } from "gt-react";
+import { botRoleText } from "./botRoleText";
 import type { OrgBot, OrgDecision, OrgWorkItem } from "@t3tools/contracts";
 import { useEffect, useState, useRef } from "react";
 import {
@@ -91,6 +93,7 @@ function Face({ bot }: { bot: OrgBot | undefined }) {
 
 export function ChiefDesk({ panel }: { panel: Desk }) {
   const { snapshot: s, live, error } = useOrgSnapshot();
+  const m = useMessages();
   const env = usePrimaryEnvironmentId();
   const projects = useProjects().filter((p) => !p.archivedAt && p.environmentId === env);
   const { rows } = useWorkdeskRows(true);
@@ -279,7 +282,7 @@ export function ChiefDesk({ panel }: { panel: Desk }) {
       <Face bot={b} />
       <span className={styles["cd-fill"]}>
         <strong>{b.name}</strong>
-        <small>{roleCopy(b.role)}</small>
+        <small>{roleCopy(botRoleText(b.role, m))}</small>
       </span>
       <ChevronRight />
     </button>
@@ -353,7 +356,7 @@ export function ChiefDesk({ panel }: { panel: Desk }) {
       <Face bot={owner} />
       <div>
         <h1>{owner.name}</h1>
-        <p>{roleCopy(owner.role)}</p>
+        <p>{roleCopy(botRoleText(owner.role, m))}</p>
       </div>
     </div>
   ) : null;

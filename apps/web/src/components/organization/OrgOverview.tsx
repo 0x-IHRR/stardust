@@ -28,7 +28,7 @@ export function useAnswerDecision() {
       toastManager.add({ type: "error", title: "回答没有送到", description: result.message });
       return;
     }
-    toastManager.add({ type: "success", title: "已回答，Bot 会接着做" });
+    toastManager.add({ type: "success", title: "已回答，助手会接着做" });
   };
   return { answer, busyId };
 }

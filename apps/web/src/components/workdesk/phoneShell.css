@@ -37,13 +37,8 @@
       display: grid;
       place-content: center;
     }
-    > header img,
-    .phone-list img {
-      flex: none;
-      object-fit: contain;
-    }
     .phone-title,
-    .phone-list button > span {
+    .phone-list button > span:not(.sidebar-assistant-avatar) {
       flex: 1;
       min-width: 0;
       text-align: left;
@@ -180,7 +175,7 @@
       background: var(--sidebar-row-hover, var(--lg-chip));
       color: var(--foreground);
     }
-    .phone-list button svg {
+    .phone-list button > svg {
       width: 16px;
       color: var(--phone-muted);
       flex: none;

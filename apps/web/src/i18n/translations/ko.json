@@ -13551,5 +13551,9 @@
   "9d7651c4cfa133b9": "끔: 기존 대화 방식. 켬: 어시스턴트가 일을 나눠 맡기고 진행 상황을 챙깁니다.",
   "386df12b36852d98": "어시스턴트 모드 켜기",
   "2987161d09cb761f": "어시스턴트 모드 끄기",
-  "2ef35d8c73bd348a": "어시스턴트 봇 기존 사이드바 대화 위임"
+  "2ef35d8c73bd348a": "어시스턴트 봇 기존 사이드바 대화 위임",
+  "1009abb7651a1059": "Plans your tasks, tracks progress, and asks when you need to decide",
+  "0f9e6eae420d6b99": "Packages and checks new versions, and asks before releasing",
+  "6696a4c774868807": "Writes articles and social posts, and schedules publishing",
+  "f7f158cb51ae4a16": "Watches for updates to similar tools and checks your computer and services"
 }

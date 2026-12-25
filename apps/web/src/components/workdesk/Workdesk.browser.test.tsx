@@ -3151,6 +3151,36 @@ it("renders the phone workspace only below 640 pixels and keeps the conversation
   });
 }, 45000);
 
+it("shows the phone assistants tab only on a computer that has used assistants", async () => {
+  const chat = { ...chiefChatThread("chat"), title: "修个错别字" };
+  await withChief(chat, "light", async ({ q, all }) => {
+    const used = useOrgSnapshotOverride.getState().snapshot!;
+    useOrgSnapshotOverride.setState({
+      snapshot: {
+        ...used,
+        // The shared fixtures already hold assistant conversations; these names match none.
+        bots: used.bots.map((bot) => ({ ...bot, name: "未用过的" + bot.name })),
+        workItems: [],
+        duties: [],
+        decisions: [],
+        rounds: [],
+      },
+    });
+    await page.viewport(390, 844);
+    await vi.waitFor(() => expect(all("[data-phone-tab]")).toHaveLength(2));
+    expect(q('[data-phone-tab="assistants"]')).toBeNull();
+    expect(q("[data-phone-shell] > header [data-stardust-mark]")).not.toBeNull();
+    useOrgSnapshotOverride.setState({ snapshot: used });
+    await vi.waitFor(() => expect(all("[data-phone-tab]")).toHaveLength(3));
+    await userEvent.click(q('[data-phone-tab="assistants"]')!);
+    await vi.waitFor(() =>
+      expect(q(".phone-list [data-assistant-mascot] > svg")?.getBoundingClientRect().width).toBe(
+        44,
+      ),
+    );
+  });
+});
+
 it("opens the mobile pairing dialog, rotates the credential and revokes on close", async () => {
   await withChief(chiefChatThread("chat"), "light", async ({ q, all }) => {
     await vi.waitFor(() => expect(q("[data-workdesk-sidebar]")).not.toBeNull());

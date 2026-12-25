@@ -210,7 +210,7 @@ export function DecisionCard({
               }
             }}
             aria-label="你的回答"
-            placeholder="说说你的想法，Bot 会接着做……"
+            placeholder="说说你的想法，助手会接着做……"
             className="h-7 min-w-0 flex-1 rounded-lg bg-muted/70 px-2.5 text-xs text-foreground outline-none placeholder:text-muted-foreground/75 focus:ring-2 focus:ring-ring focus:ring-inset"
           />
           <OrgButton tone="primary" type="submit" disabled={busy || !draft.trim()}>
