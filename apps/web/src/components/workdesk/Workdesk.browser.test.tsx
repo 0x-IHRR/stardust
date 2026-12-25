@@ -322,8 +322,7 @@ function chiefConsole(): FakeThread {
     {},
     {
       user: "定时任务以后都归你管吧",
-      assistant:
-        "先准备一份样稿，确认后再安排实现与验收。",
+      assistant: "先准备一份样稿，确认后再安排实现与验收。",
     },
     10,
   );
@@ -1559,36 +1558,41 @@ it("fixes the 2026-12-04 audit: one page model, back in one step, tabs, Bots, �
   expect(router.state.location.pathname).toBe(`/${ENVIRONMENT_ID}/thread-chief`);
   expect(composerText()).toBe("");
 
-  // ── 新会话 and ⌘N do the same thing ─────────────────────────────────────────────────────
-  q(`[data-workdesk-row="${ENVIRONMENT_ID}:thread-site-b"]`)!.click();
-  await vi.waitFor(() =>
-    expect(router.state.location.pathname).toBe(`/${ENVIRONMENT_ID}/thread-site-b`),
-  );
+  // Both inputs start from the same rendered conversation. The router can publish
+  // its new pathname before the sidebar has committed the corresponding project.
+  const openSiteConversation = async () => {
+    q(`[data-workdesk-row="${ENVIRONMENT_ID}:thread-site-b"]`)!.click();
+    await vi.waitFor(() => {
+      expect(router.state.location.pathname).toBe(`/${ENVIRONMENT_ID}/thread-site-b`);
+      expect(q("[data-chat-header]")?.textContent).toContain("样例网站英文版");
+    });
+    const editor = page.getByTestId("composer-editor").element() as HTMLElement;
+    editor.focus();
+    expect(document.activeElement).toBe(editor);
+    return editor;
+  };
+  await openSiteConversation();
   TIMINGS["新会话 button"] = await timeTo(
     () => q("[data-workdesk-new-thread]")!.click(),
     () => router.state.location.pathname.startsWith("/draft/"),
   );
   const byButton = router.state.location.pathname;
-  q(`[data-workdesk-row="${ENVIRONMENT_ID}:thread-site-b"]`)!.click();
-  await vi.waitFor(() =>
-    expect(router.state.location.pathname).toBe(`/${ENVIRONMENT_ID}/thread-site-b`),
-  );
-  q("[data-chat-composer-form]")?.click();
-  const uninstallCommands = installChatRouteCommands(router);
-  using _commands = { [Symbol.dispose]: uninstallCommands };
+  const editor = await openSiteConversation();
+  using _commands = { [Symbol.dispose]: installChatRouteCommands(router) };
   const mac = /Mac|iPhone|iPad/.test(navigator.platform);
   TIMINGS["⌘N"] = await timeTo(
-    () =>
-      void window.dispatchEvent(
-        new KeyboardEvent("keydown", {
-          key: "n",
-          code: "KeyN",
-          metaKey: mac,
-          ctrlKey: !mac,
-          bubbles: true,
-          cancelable: true,
-        }),
-      ),
+    () => {
+      const event = new KeyboardEvent("keydown", {
+        key: "n",
+        code: "KeyN",
+        metaKey: mac,
+        ctrlKey: !mac,
+        bubbles: true,
+        cancelable: true,
+      });
+      editor.dispatchEvent(event);
+      expect(event.defaultPrevented, "new-session shortcut was handled").toBe(true);
+    },
     () => router.state.location.pathname.startsWith("/draft/"),
   );
   expect(router.state.location.pathname).toBe(byButton);

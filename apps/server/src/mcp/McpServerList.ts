@@ -16,14 +16,16 @@ export interface McpServerSummary {
   readonly enabled: boolean;
 }
 
-const unquote = (value: string) => {
-  const trimmed = value.trim();
-  if (
-    (trimmed.startsWith('"') && trimmed.endsWith('"')) ||
-    (trimmed.startsWith("'") && trimmed.endsWith("'"))
-  )
-    return trimmed.slice(1, -1);
-  return trimmed;
+// Only inspect a complete single-line TOML string, ignoring any trailing comment.
+const readString = (value: string): string | undefined => {
+  const literal = /^\s*(?:"((?:[^"\\]|\\.)*)"|'([^']*)')\s*(?:#.*)?$/.exec(value);
+  if (literal?.[2] !== undefined) return literal[2];
+  if (literal?.[1] === undefined) return undefined;
+  try {
+    return JSON.parse(`"${literal[1]}"`) as string;
+  } catch {
+    return undefined;
+  }
 };
 
 /** Splits `a.b."c.d"` into ["a", "b", "c.d"]. */
@@ -58,7 +60,10 @@ const targetOf = (command: string | undefined, url: string | undefined) => {
 
 /** Reads `[mcp_servers.<name>]` tables from a Codex config.toml; sub-tables (env) are skipped. */
 export function parseCodexMcpServers(toml: string): McpServerSummary[] {
-  const servers = new Map<string, { command?: string; url?: string; enabled: boolean }>();
+  const servers = new Map<
+    string,
+    { command?: string | undefined; url?: string | undefined; enabled: boolean }
+  >();
   let current: string | null = null;
   for (const raw of toml.split(/\r?\n/)) {
     const line = raw.trim();
@@ -80,9 +85,9 @@ export function parseCodexMcpServers(toml: string): McpServerSummary[] {
     const field = line.slice(0, eq).trim();
     const value = line.slice(eq + 1);
     const entry = servers.get(current)!;
-    if (field === "command") entry.command = unquote(value);
-    else if (field === "url") entry.url = unquote(value);
-    else if (field === "enabled") entry.enabled = value.trim() !== "false";
+    if (field === "command") entry.command = readString(value);
+    else if (field === "url") entry.url = readString(value);
+    else if (field === "enabled") entry.enabled = !/^\s*false\s*(?:#.*)?$/.test(value);
   }
   return [...servers].map(([name, entry]) => ({
     name,

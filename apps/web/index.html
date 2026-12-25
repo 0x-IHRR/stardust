@@ -662,7 +662,9 @@
       // parses keeps Electron from reporting the web build's channel to the window first.
       const desktopDisplayName = window.desktopBridge?.getAppBranding?.()?.displayName;
       if (desktopDisplayName) {
-        document.title = desktopDisplayName.replace(/^(T3 Stardust|T3 Code)(?= \(|$)/, "Stardust");
+        document.title = desktopDisplayName
+          .replace(/^(?:T3 Stardust|T3 Code|T3)(?= \(|$)/, "Stardust")
+          .replace(/^T3 星尘版?(?= \(|$)/, "星尘");
       }
     </script>
     <!-- vite.config.ts stamps the web build's channel into this title. -->

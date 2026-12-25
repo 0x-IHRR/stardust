@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 set -euo pipefail
-out="$T3CODE_DESKTOP_OUTPUT_DIR"
+out="$(cd "$T3CODE_DESKTOP_OUTPUT_DIR" && pwd -P)"
 built="$(find "$out" -maxdepth 3 -name '*.app' -path '*mac-arm64*' -print -quit)"
 test -n "$built"
 plist="$built/Contents/Info.plist"
@@ -13,6 +13,13 @@ rm -rf "$staged"
 ditto "$built" "$staged"
 plist="$staged/Contents/Info.plist"
 resources="$staged/Contents/Resources"
+# Keep both node-pty launch paths executable in the signed and archived bundle.
+pty_helpers="$resources/app.asar.unpacked/node_modules/node-pty"
+for helper in build/Release/spawn-helper prebuilds/darwin-arm64/spawn-helper; do
+  test -f "$pty_helpers/$helper"
+  chmod 0755 "$pty_helpers/$helper"
+  [[ "$(stat -f '%Lp' "$pty_helpers/$helper")" == 755 ]]
+done
 plutil -replace CFBundleDisplayName -string Stardust "$plist"
 plutil -replace CFBundleShortVersionString -string "$VERSION" "$plist"
 plutil -replace LSHasLocalizedDisplayName -bool YES "$plist"
@@ -57,4 +64,4 @@ ditto -c -k --sequesterRsrc --keepParent "$staged" "$out/$zip_name"
 (cd "$out" && shasum -a 256 "$zip_name") | tee "$out/SHA256SUMS-macos-arm64.txt"
 ls -lh "$out/$zip_name"
 executable="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' "$staged/Contents/Info.plist")"
-printf '%s/%s/Contents/MacOS/%s\n' "$PWD" "$staged" "$executable" > "$out/executable.txt"
+printf '%s/Contents/MacOS/%s\n' "$staged" "$executable" > "$out/executable.txt"

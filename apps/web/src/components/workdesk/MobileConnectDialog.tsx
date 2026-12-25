@@ -87,12 +87,12 @@ function PairingPanel() {
   const origin = network && mobileOrigin(network, mode);
   const client =
     grant && access?.clientSessions.find((s) => s.client.label === grant.label)?.client;
-  const seen = useRef<string | null>(null);
+  const [seenGrantId, setSeenGrantId] = useState<string | null>(null);
   const listed = grant && access?.pairingLinks.some((link) => link.id === grant.id);
   useEffect(() => {
-    if (listed && grant) seen.current = grant.id;
+    if (listed && grant) setSeenGrantId(grant.id);
   }, [listed, grant]);
-  const removed = grant && seen.current === grant.id && listed === false;
+  const removed = grant && seenGrantId === grant.id && listed === false;
   const seconds = grant ? Math.max(0, Math.ceil((grant.expires - now) / 1000)) : 0;
   const expired = !!grant && (!seconds || removed);
   const url =
@@ -122,31 +122,39 @@ function PairingPanel() {
     setBusy(true);
     setCopy("");
     setNetwork(null);
-    try {
+    const updateNetwork = async () => {
       if (action === "refresh") {
-        if (!(await discard())) {
+        const discarded = await discard();
+        if (id !== generation.current) return;
+        if (!discarded) {
           setIssue("旧链接未能撤销，请重试");
           return;
         }
         setGrant(null);
       }
       if (action === "enable") {
-        if (!maintain || !canPair || !window.desktopBridge) throw new Error();
+        if (!maintain || !canPair || !window.desktopBridge) {
+          setIssue("未能开启局域网访问，请检查连接设置");
+          return;
+        }
         await window.desktopBridge.setServerExposureMode("network-accessible");
         refreshDesktopNetworkAccessState();
       }
       const current = await readDesktopNetworkAccess();
       if (id === generation.current) setNetwork(current);
-    } catch {
-      if (id === generation.current)
-        setIssue(
-          action === "enable"
-            ? "未能开启局域网访问，请检查连接设置"
-            : "暂时无法读取网络设置，请重试",
-        );
-    } finally {
-      if (id === generation.current) setBusy(false);
-    }
+    };
+    await updateNetwork()
+      .catch(() => {
+        if (id === generation.current)
+          setIssue(
+            action === "enable"
+              ? "未能开启局域网访问，请检查连接设置"
+              : "暂时无法读取网络设置，请重试",
+          );
+      })
+      .finally(() => {
+        if (id === generation.current) setBusy(false);
+      });
   });
   useEffect(() => {
     void load("scan");
@@ -160,31 +168,38 @@ function PairingPanel() {
     const id = ++generation.current;
     const label = "星尘手机 · " + randomUUID().slice(0, 8);
     setBusy(true);
-    try {
+    const requestGrant = async () => {
       const result = await createGrant({
         environmentId,
         input: { label, scopes: ["orchestration:read", "orchestration:operate"] },
       });
-      if (result._tag !== "Success") throw new Error();
+      if (result._tag !== "Success") {
+        if (id === generation.current) setIssue("暂时无法生成配对码，请重试");
+        return;
+      }
       const { credential, id: linkId, expiresAt } = result.value;
       if (id !== generation.current) {
         await revoke({ environmentId, input: { id: linkId } });
         return;
       }
-      active.current = {
+      const next = {
         environmentId,
         id: linkId,
         credential,
         label,
         expires: expiresAt.epochMilliseconds,
       };
+      active.current = next;
       setNow(Date.now());
-      setGrant(active.current);
-    } catch {
-      if (id === generation.current) setIssue("暂时无法生成配对码，请重试");
-    } finally {
-      if (id === generation.current) setBusy(false);
-    }
+      setGrant(next);
+    };
+    await requestGrant()
+      .catch(() => {
+        if (id === generation.current) setIssue("暂时无法生成配对码，请重试");
+      })
+      .finally(() => {
+        if (id === generation.current) setBusy(false);
+      });
   });
   useEffect(() => {
     if (origin && !grant && !busy && !issue && connected && canPair && maintain) void issueGrant();

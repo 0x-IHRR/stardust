@@ -64,18 +64,20 @@ function InstallClaude({ environmentId, provider, readOnly, platform }: WelcomeC
     pendingRef.current = true;
     setPending(true);
     setFailed(false);
-    try {
-      const result =
-        active && operationId
-          ? await cancel({ environmentId, input: { ...target.input, operationId } })
-          : await start(target);
-      setFailed(result._tag === "Failure" && !isAtomCommandInterrupted(result));
-    } catch {
-      setFailed(true);
-    } finally {
+    await (async () => {
+      try {
+        const result =
+          active && operationId
+            ? await cancel({ environmentId, input: { ...target.input, operationId } })
+            : await start(target);
+        setFailed(result._tag === "Failure" && !isAtomCommandInterrupted(result));
+      } catch {
+        setFailed(true);
+      }
+    })().finally(() => {
       pendingRef.current = false;
       setPending(false);
-    }
+    });
   }
 
   return (

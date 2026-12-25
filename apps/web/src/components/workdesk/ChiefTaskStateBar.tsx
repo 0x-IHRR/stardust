@@ -17,18 +17,20 @@ export function Withdraw({ id, menu = false }: { id: string; menu?: boolean }) {
   async function withdraw() {
     if (busy) return;
     setBusy(true);
-    try {
-      const r = await commands.cancelWorkItem(id);
-      if (r.ok) setOpen(false);
-      else toastManager.add({ type: "error", title: r.message });
-    } catch {
-      toastManager.add({
-        type: "error",
-        title: uiText("Withdrawal unconfirmed. Check the task status."),
-      });
-    } finally {
+    await (async () => {
+      try {
+        const r = await commands.cancelWorkItem(id);
+        if (r.ok) setOpen(false);
+        else toastManager.add({ type: "error", title: r.message });
+      } catch {
+        toastManager.add({
+          type: "error",
+          title: uiText("Withdrawal unconfirmed. Check the task status."),
+        });
+      }
+    })().finally(() => {
       setBusy(false);
-    }
+    });
   }
   return (
     <Popover

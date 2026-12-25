@@ -25,7 +25,7 @@ import {
 import { useAtomValue } from "@effect/atom-react";
 import * as DateTime from "effect/DateTime";
 import { Atom } from "effect/reactivity";
-import { useLocation, useNavigate } from "@tanstack/react-router";
+import { useLocation, useNavigate, useRouter } from "@tanstack/react-router";
 import {
   ArchiveIcon,
   ChartNoAxesColumnIcon,
@@ -60,7 +60,7 @@ import { useThreadRouteTarget } from "../../hooks/useThreadRouteTarget";
 import { platformProfile } from "../../lib/PlatformProfile";
 import { MOTION } from "../../lib/workbenchMotion";
 import { cn, isMacPlatform } from "../../lib/utils";
-import { useProjects, useVisibleThreadShells } from "../../state/entities";
+import { readThreadShell, useProjects, useVisibleThreadShells } from "../../state/entities";
 import { useIssuesSupported, usePullRequestsSupported } from "../../state/environments";
 import { useOlderSettledShelf, useOlderSettledShelfGrowth } from "../../state/olderSettledShelf";
 import { useLegacyBotImport, useOrgSnapshot } from "../../state/organization";
@@ -71,7 +71,7 @@ import { environmentPresentations } from "../../state/presentation";
 import { environmentThreadShells, threadEnvironment } from "../../state/threads";
 import { useOrchestrationCommand } from "../../state/use-orchestration-command";
 import { toastManager } from "../ui/toast";
-import { buildThreadRouteParams } from "../../threadRoutes";
+import { buildThreadRouteParams, resolveThreadRouteTarget } from "../../threadRoutes";
 import { useUiStateStore } from "../../uiStateStore";
 import { useWorkbenchMode } from "../../workbenchMode";
 import { readIssueListPreferences } from "../issue/issueListPreferences";
@@ -523,6 +523,7 @@ function SidebarUsage({
 export function WorkdeskSidebar(_props: { readonly routeReveal: SidebarRouteReveal }) {
   const gt = useGT();
   const navigate = useNavigate();
+  const router = useRouter();
   const pathname = useLocation({ select: (location) => location.pathname });
   const { isMobile, setOpenMobile } = useSidebarMobileActions();
   const threads = useVisibleThreadShells();
@@ -772,18 +773,15 @@ export function WorkdeskSidebar(_props: { readonly routeReveal: SidebarRouteReve
   /** A plain new session, as in the standard new-thread action: in the current project, else the default. */
   const startPlainThread = (projectKey?: string) => {
     const project = projectKey ? projectByKey.get(projectKey) : undefined;
+    // The keyboard can arrive after navigation commits but before the sidebar
+    // renders again. Read the router and the thread store at the time of input.
+    const currentRoute = resolveThreadRouteTarget(router.state.matches.at(-1)?.params ?? {});
     const draftRef =
-      routeTarget?.kind === "draft"
-        ? useComposerDraftStore.getState().getDraftSession(routeTarget.draftId)
+      currentRoute?.kind === "draft"
+        ? useComposerDraftStore.getState().getDraftSession(currentRoute.draftId)
         : null;
     const current =
-      routeTarget?.kind === "server"
-        ? threads.find(
-            (thread) =>
-              thread.id === routeTarget.threadRef.threadId &&
-              thread.environmentId === routeTarget.threadRef.environmentId,
-          )
-        : undefined;
+      currentRoute?.kind === "server" ? readThreadShell(currentRoute.threadRef) : null;
     // The current project; else the last used one, else the default (defaultProjectRef reads
     // both); a picker only when there is no project at all.
     const targetRef = project

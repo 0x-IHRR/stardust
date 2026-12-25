@@ -5,7 +5,7 @@ it("reads Codex mcp_servers tables without args, env or secrets", () => {
   const servers = parseCodexMcpServers(`
 model = "x"
 [mcp_servers.context7]
-command = "/opt/node/bin/node"
+command = "/opt/node/bin/node" # fixture-only-comment
 args = ["--secret-token=abc"]
 
 [mcp_servers.node_repl]
@@ -15,7 +15,7 @@ API_KEY = "sk-123"
 
 [mcp_servers."trend-radar"]
 url = "https://api.example.com/mcp"
-enabled = false
+enabled = false # fixture-only-comment
 
 [profiles.fast]
 command = "not-mcp"
@@ -31,7 +31,7 @@ command = "not-mcp"
       enabled: false,
     },
   ]);
-  expect(JSON.stringify(servers)).not.toMatch(/sk-123|secret-token/);
+  expect(JSON.stringify(servers)).not.toMatch(/sk-123|secret-token|fixture-only-comment/);
 });
 
 it("reads Claude mcpServers and ignores broken files", () => {
@@ -55,6 +55,8 @@ it("shows only the executable for Windows drive and UNC paths", () => {
   for (const command of [String.raw`D:\tool dir\helper.exe`, String.raw`\\host\share\helper.exe`]) {
     const json = JSON.stringify({ mcpServers: { demo: { command } } });
     expect(parseClaudeMcpServers(json)[0]?.target).toBe("helper.exe");
-    expect(parseCodexMcpServers(`[mcp_servers.demo]\ncommand = '${command}'`)[0]?.target).toBe("helper.exe");
+    expect(parseCodexMcpServers(`[mcp_servers.demo]\ncommand = '${command}'`)[0]?.target).toBe(
+      "helper.exe",
+    );
   }
 });

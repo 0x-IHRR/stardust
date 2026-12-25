@@ -239,6 +239,17 @@ jobs:
         shell: pwsh
         run: ./scripts/stardust-release/windows-shell.ps1 -Action uninstall
 
+      - name: Verify installed upgrade from public v1.2.10
+        run: |
+          set -euo pipefail
+          if [[ "$RUNNER_OS" == Windows ]]; then
+            package="$T3CODE_DESKTOP_OUTPUT_DIR/Stardust-v$VERSION-Windows-x64-Setup.exe"
+          else
+            package="$T3CODE_DESKTOP_OUTPUT_DIR/Stardust-v$VERSION-macOS-arm64.zip"
+          fi
+          node scripts/stardust-release/upgrade-smoke.ts --package "$package" \
+            --version "$VERSION" --output parity-evidence
+
       - name: Upload fixture evidence
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -312,6 +323,10 @@ jobs:
           mac="Stardust-v${VERSION}-macOS-arm64.zip"
           win="Stardust-v${VERSION}-Windows-x64-Setup.exe"
           sha256sum -c SHA256SUMS.txt
+          gh api -H 'Accept: application/vnd.github.raw+json' \
+            "repos/$GITHUB_REPOSITORY/contents/docs/releases/$VERSION.md?ref=$GITHUB_SHA" \
+            > release-notes.md
+          test -s release-notes.md
           gh release create "v${VERSION}" "$mac" "$win" SHA256SUMS.txt parity-report.html \
             --draft --target "$GITHUB_SHA" --title "Stardust v${VERSION}" \
-            --notes "请先检查 Windows 实拍及双平台对照。Review the native Windows screenshots and parity report before publishing."
+            --notes-file release-notes.md

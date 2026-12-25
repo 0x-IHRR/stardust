@@ -1,7 +1,7 @@
 import * as NodeOS from "node:os";
 import * as Effect from "effect/Effect";
 import { HttpRouter, HttpServerResponse } from "effect/http";
-import { AuthOrchestrationReadScope } from "@t3tools/contracts";
+import { AuthProvidersManageScope } from "@t3tools/contracts";
 import { authenticateRawRouteWithScope } from "../http.ts";
 import { listMcpServers } from "./McpServerList.ts";
 
@@ -10,7 +10,7 @@ export const layer = HttpRouter.add(
   "GET",
   "/api/mcp-servers",
   Effect.gen(function* () {
-    yield* authenticateRawRouteWithScope(AuthOrchestrationReadScope);
+    yield* authenticateRawRouteWithScope(AuthProvidersManageScope);
     const servers = yield* Effect.promise(() => listMcpServers(NodeOS.homedir()));
     return HttpServerResponse.jsonUnsafe({ servers }, { headers: { "cache-control": "no-store" } });
   }).pipe(
