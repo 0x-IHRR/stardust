@@ -3366,11 +3366,10 @@ const target01Glyph = /* @__PURE__ */ createIcon("target-01", [
 ]);
 
 const teamRobotGlyph = /* @__PURE__ */ createIcon("team-robot", [
-  ["path", { d: "M12 2.5v2.5" }],
-  ["rect", { x: "4.5", y: "5.5", width: "15", height: "8", rx: "4" }],
-  ["path", { d: "M5.5 22c0-3.2 2.7-5 6.5-5s6.5 1.8 6.5 5" }],
-  ["circle", { cx: "9.2", cy: "9.5", r: "1.1", fill: "currentColor", stroke: "none" }],
-  ["circle", { cx: "14.8", cy: "9.5", r: "1.1", fill: "currentColor", stroke: "none" }],
+  ["path", { d: "M12 4v3.5" }],
+  ["rect", { x: "3", y: "7.5", width: "18", height: "12.5", rx: "6.25" }],
+  ["circle", { cx: "8.7", cy: "13.75", r: "1.5", fill: "currentColor", stroke: "none" }],
+  ["circle", { cx: "15.3", cy: "13.75", r: "1.5", fill: "currentColor", stroke: "none" }],
 ]);
 
 const terminalGlyph = /* @__PURE__ */ createIcon("terminal", [
