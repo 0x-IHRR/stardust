@@ -18,7 +18,7 @@ import { requestSpotlightMatch } from "./chat/spotlightMatchBus";
 import type { EnvironmentId, ThreadId } from "@t3tools/contracts";
 import { useAtomValue } from "@effect/atom-react";
 import { useNavigate } from "@tanstack/react-router";
-import { MessageSquareIcon } from "lucide-react";
+import { MessageSquareIcon } from "~/components/stardust-icons";
 import { createContext, use, useState } from "react";
 import { useGT, useMessages } from "gt-react";
 
@@ -295,7 +295,9 @@ export function useCommandPaletteThreadItems(input: {
     const local = itemForMatch(match);
     const target = scopeThreadRef(match.environmentId, match.threadId);
     const subtitle = [
-      projectByKey.get(`${match.environmentId}:${match.projectId}`)?.title,
+      ((title) => (title === "No project" ? uiText("No project") : title))(
+        projectByKey.get(`${match.environmentId}:${match.projectId}`)?.title,
+      ),
       match.archivedAt ? uiText("Archived") : "",
       match.isSubagent ? uiText("Subtask") : "",
       match.matchedQuery && match.matchedQuery !== messageSearch.query

@@ -6,7 +6,7 @@ import {
   type HtmlRenderReference,
 } from "@t3tools/shared/htmlRender";
 import { T, useGT, Var } from "gt-react";
-import { Maximize2Icon } from "lucide-react";
+import { Maximize2Icon } from "~/components/stardust-icons";
 import { useEffect, useState } from "react";
 
 import { useAssetUrlRefresh } from "~/assets/assetUrls";
@@ -99,7 +99,7 @@ export function HtmlRenderFrame(props: {
             }}
             onFullscreenChange={onFullscreenChange}
           />
-          <div className="absolute end-2 top-2 flex gap-1 opacity-0 transition-opacity duration-150 focus-within:opacity-100 group-hover/html-render:opacity-100 pointer-coarse:opacity-100">
+          <div className="absolute end-2 top-2 flex gap-1 opacity-0 transition-opacity duration-(--motion-swap) focus-within:opacity-100 group-hover/html-render:opacity-100 pointer-coarse:opacity-100">
             <SharedTooltipTrigger
               render={
                 <Button

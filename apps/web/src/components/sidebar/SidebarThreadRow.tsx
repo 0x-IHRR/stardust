@@ -66,7 +66,7 @@ import {
   Undo2Icon,
   UserRoundIcon,
   XIcon,
-} from "lucide-react";
+} from "~/components/stardust-icons";
 import {
   memo,
   useRef,
@@ -676,7 +676,7 @@ export function SortableThreadRow(
     listeners,
     setNodeRef,
     transform: contextDrag ? null : transform,
-    transition: contextDrag && isDragging ? "transform 150ms ease-out" : transition,
+    transition: contextDrag && isDragging ? "transform 150ms ease-standard" : transition,
     isDragging: isDragging && !contextDrag,
   };
   // The sidebar arranges rows from quiet shells, which hold still while a

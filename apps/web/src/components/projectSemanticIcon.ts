@@ -12,8 +12,8 @@ import {
   WorkflowIcon,
   WrenchIcon,
   XIcon,
-  type LucideIcon,
-} from "lucide-react";
+  type IconComponent,
+} from "~/components/stardust-icons";
 
 /**
  * V10 sidebar (plan A): a project without its own icon gets a line icon chosen from its name,
@@ -40,10 +40,10 @@ export const StarburstLineIcon = forwardRef<
       d: "M12 3c.7 4.6 3.4 7.3 8 8-4.6.7-7.3 3.4-8 8-.7-4.6-3.4-7.3-8-8 4.6-.7 7.3-3.4 8-8z",
     }),
   );
-}) as unknown as LucideIcon;
+}) as unknown as IconComponent;
 
 // oxlint-disable t3code/no-hardcoded-ui-han -- patterns match user-created category names; nothing here is shown as copy
-const RULES: ReadonlyArray<readonly [RegExp, LucideIcon]> = [
+const RULES: ReadonlyArray<readonly [RegExp, IconComponent]> = [
   [/^\s*x\s*$|twitter|推特/i, XIcon],
   [/公众号|微信|wechat|社群|消息/i, MessageSquareIcon],
   [/自动化|知识库|工作流|automation|knowledge|workflow/i, WorkflowIcon],
@@ -59,7 +59,7 @@ const RULES: ReadonlyArray<readonly [RegExp, LucideIcon]> = [
 ];
 // oxlint-enable t3code/no-hardcoded-ui-han
 
-export function projectSemanticIcon(name: string): LucideIcon {
+export function projectSemanticIcon(name: string): IconComponent {
   for (const [pattern, icon] of RULES) {
     if (pattern.test(name)) return icon;
   }

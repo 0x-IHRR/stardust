@@ -75,6 +75,14 @@ const catalogFromManifest = (data: ModelManifestData) =>
   resolveClaudeModelCatalog(resolveProviderCatalog(data, CLAUDE) ?? undefined);
 
 describe("Claude model catalog", () => {
+  it("resolves the bundled 5.6 aliases and keeps versioned 5.5 aliases", () => {
+    for (const family of ["opus", "sonnet"]) {
+      const catalog = BUNDLED_CLAUDE_MODEL_CATALOG;
+      assert.strictEqual(resolveClaudeModelSlug(catalog, family), `claude-${family}-5-6`);
+      assert.strictEqual(resolveClaudeModelSlug(catalog, `${family}-5.5`), `claude-${family}-5-5`);
+    }
+  });
+
   it("resolves capacity from selected options and fixed catalog windows without guessing custom models", () => {
     const source = manifest();
     const profile = source.providers!.claudeAgent!.profiles.synthetic!;

@@ -4,7 +4,12 @@ import { ThreadDetailsControl } from "./ThreadDetailsControl";
 import { useNavigate } from "@tanstack/react-router";
 import { T, useGT, useMessages, Var } from "gt-react";
 import type { MessageResolver } from "~/i18n/messages";
-import { CalendarClockIcon, PencilIcon, PlayIcon, Settings2Icon } from "lucide-react";
+import {
+  CalendarClockIcon,
+  PencilIcon,
+  PlayIcon,
+  Settings2Icon,
+} from "~/components/stardust-icons";
 import { useState } from "react";
 import {
   AuthOrchestrationOperateScope,
@@ -208,10 +213,13 @@ export function ThreadAutomationsPanel(props: {
               }
               side="left"
             >
-              <span className="block truncate text-sm font-medium text-foreground/80">
+              <span
+                data-thread-details-row-label=""
+                className="block truncate text-sm font-medium text-foreground/80"
+              >
                 {task.title}
               </span>
-              <p className="truncate text-2xs text-muted-foreground">
+              <p data-thread-details-meta="" className="truncate text-2xs text-muted-foreground">
                 {taskScheduleLine(task, timestampFormat, tasksQuery.data?.timeZone, m)}
               </p>
             </SharedTooltipTrigger>
@@ -263,6 +271,7 @@ export function ThreadAutomationsPanel(props: {
               />
             )}
             <Switch
+              size="sm"
               checked={task.enabled}
               disabled={!canOperate || busyTaskId !== null}
               aria-label={

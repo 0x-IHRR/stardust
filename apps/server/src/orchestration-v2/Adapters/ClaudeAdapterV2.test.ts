@@ -10313,6 +10313,53 @@ describe("ClaudeAdapterV2 background wake turns", () => {
     }
     return event.providerTurn;
   };
+
+  it.effect.each([true, false])(
+    "preserves the Claude terminal's undelivered prompt marker: %s",
+    (dropped) =>
+      Effect.gen(function* () {
+        const harness = yield* makeWakeHarness;
+        yield* harness.runtime.startTurn(
+          makeClaudeTestTurnInput({
+            threadId: harness.threadId,
+            providerThread: harness.providerThread,
+            now: yield* DateTime.now,
+            attemptId: RunAttemptId.make("attempt-claude-terminal-interrupted"),
+            text: "Continue.",
+            attachments: [],
+          }),
+        );
+        yield* harness.offerAndWait(
+          claudeSdkFrame({
+            ...makeResultFrame({
+              uuid: "00000000-0000-4000-8000-000000000644",
+              result: "",
+              subtype: "error_during_execution",
+              terminalReason: "aborted_streaming",
+              numTurns: dropped ? 0 : 1,
+              errors: ["Request interrupted by user"],
+            }),
+            user_message_uuids: [harness.promptUuid(0)],
+            ...(dropped ? { prompt_dropped: true } : {}),
+          }),
+        );
+
+        const terminal = yield* Queue.take(harness.terminalReceipts);
+        assert.equal(terminal.status, "interrupted");
+        assert.equal(terminal.promptDropped, dropped ? true : undefined);
+        assert.equal(lastProviderTurn(harness.events).promptDropped, dropped ? true : undefined);
+      }).pipe(
+        Effect.provide(
+          Layer.mergeAll(
+            IdAllocator.layer,
+            McpProviderSessions.layer,
+            NodeServices.layer,
+            NodeCrypto.layer,
+          ),
+        ),
+      ),
+  );
+
   const makeRollbackHarness = makeWakeHarnessWithOptions({
     close: (sdkMessages) => Queue.shutdown(sdkMessages),
   });

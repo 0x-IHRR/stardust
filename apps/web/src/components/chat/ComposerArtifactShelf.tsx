@@ -1,5 +1,5 @@
 import type { WallArtifact } from "@t3tools/contracts";
-import { FileIcon, ImagesIcon } from "lucide-react";
+import { FileIcon, ImagesIcon } from "~/components/stardust-icons";
 import { uiText } from "~/i18n";
 import { Button } from "../ui/button";
 import type { ComposerBannerStackItem } from "./ComposerBannerStack";

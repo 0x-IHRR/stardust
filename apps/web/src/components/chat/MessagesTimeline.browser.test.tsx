@@ -409,6 +409,7 @@ describe("MessagesTimeline work rows", () => {
     const distanceFromEnd = () =>
       viewport.scrollHeight - viewport.clientHeight - viewport.scrollTop;
     await vi.waitFor(() => expect(distanceFromEnd()).toBeLessThan(2));
+    const beforeStreaming = viewport.scrollTop;
     await heading.click();
     await screen.rerender(
       <MessagesTimeline
@@ -419,7 +420,16 @@ describe("MessagesTimeline work rows", () => {
         ]}
       />,
     );
-    await vi.waitFor(() => expect(distanceFromEnd()).toBeLessThan(2));
+    const lastParagraph = screen.getByText("Streamed reply", { exact: true }).last();
+    await vi.waitFor(() => {
+      // The virtualized list can round its final offset by a few CSS pixels.
+      expect(distanceFromEnd()).toBeLessThanOrEqual(3);
+      expect(viewport.scrollTop).toBeGreaterThan(beforeStreaming);
+      const view = viewport.getBoundingClientRect();
+      const paragraph = lastParagraph.element().getBoundingClientRect();
+      expect(paragraph.top).toBeGreaterThanOrEqual(view.top);
+      expect(paragraph.bottom).toBeLessThanOrEqual(view.bottom);
+    });
   });
 
   it.each(["delegated", "legacy", "missing", "delegated-zh"] as const)(
@@ -2547,6 +2557,17 @@ describe("MessagesTimeline thread find", () => {
   });
 });
 
+it("starts the live Chinese thinking row with the baseline label", async () => {
+  setup();
+  await using screen = await renderTimeline([message("你好")], { isWorking: true }, "zh");
+  await vi.waitFor(() => {
+    const label = screen.container.querySelector(
+      '[data-timeline-row-kind="thinking"] .live-activity-focus-aligned',
+    );
+    expect(label?.textContent).toBe("正在思考");
+  });
+});
+
 describe("compact reasoning math", () => {
   it.each([
     [
@@ -3116,4 +3137,54 @@ it("localizes a real runtime notice in the Chinese timeline while retaining orig
     .element(screen.getByText("服务重启时任务尚未完成，已取消本次运行。", { exact: true }))
     .toBeVisible();
   expect(screen.container.innerText).not.toContain(original);
+});
+
+it("renders R5 history, unconfirmed answer and legacy Claude policy in Chinese", async () => {
+  const label =
+    "T3 could not confirm Claude bypass permissions here, so Full access is running with approval checks.";
+  const notice = (id: string, title: string, message: string) =>
+    work(id, {
+      label: message,
+      itemType: "system_notice",
+      tone: "info",
+      sourceActivityKind: "runtime.warning",
+      structuredPayload: {
+        id,
+        type: "system_notice",
+        threadId: "chat",
+        runId: "run",
+        title,
+        message,
+      },
+      projectedItem: v2Item("system_notice", { id, title, message }),
+    });
+  const title = "Answer delivery not confirmed";
+  const message =
+    "Delivery to the agent could not be confirmed. Check this conversation for a result before asking the agent to continue.";
+  await using screen = await renderTimeline(
+    [
+      notice("a", "MCP server libtv failed to start", "OAuth metadata request failed"),
+      notice("b", "MCP server suno failed to start", "Timed out after 30 seconds"),
+      notice("c", label, label),
+      work("d", {
+        label: title,
+        detail: message,
+        tone: "error",
+        itemType: "error",
+        toolLifecycleStatus: "failed",
+        projectedItem: v2Item("error", {
+          id: "d",
+          status: "failed",
+          title,
+          failure: { class: "transport_error", code: null, message },
+        }),
+      }),
+    ],
+    {},
+    "zh",
+  );
+  await expect.element(screen.getByRole("button", { name: "2 个工具暂时没连上" })).toBeVisible();
+  expect(screen.text()).toContain("无法确认 Claude 能否跳过审批");
+  expect(screen.text()).toContain("请先在当前对话查看执行结果");
+  expect(screen.text()).not.toContain("T3");
 });

@@ -430,7 +430,10 @@ export const SETTINGS_SEARCH_ITEMS = [
     id: "setting-glass-opacity",
     title: msg("Glass opacity"),
     to: "/settings/appearance",
-    searchTerms: [msg("transparent transparency solid menus dialogs composer")],
+    searchTerms: [
+      msg("transparent transparency solid menus dialogs composer"),
+      "Liquid Glass clear opaque workbench 透明度 玻璃 液态玻璃 不透明 工作台",
+    ],
   },
   {
     id: "diff-color-scheme",

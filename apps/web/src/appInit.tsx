@@ -12,6 +12,7 @@ import * as Schema from "effect/Schema";
 
 import { applySidebarAppearance } from "./sidebarAppearance";
 import { applyAppearanceContrast } from "./appearanceContrast";
+import { applyLiquidGlassOpacity } from "./liquidGlassOpacity";
 import { applyAppearanceFontVariables, TYPOGRAPHY_ADVANCED_STORAGE_KEY } from "./appearanceFonts";
 import { startElectronBrowserHost } from "./browser/ElectronBrowserHost";
 import { startBrowserProfileReporting } from "./browser/BrowserProfileReporter";
@@ -30,7 +31,13 @@ import { startDesktopUpdateLaunchNotice } from "./components/sidebar/updateEvery
 import { startSlowRpcRequestToasts } from "./components/SlowRpcRequestToastCoordinator";
 import { startThreadNotifications } from "./components/ThreadNotificationCoordinator";
 import { startGuideRunNotifications } from "./components/pullRequest/guide/PullRequestGuideRunCoordinator";
-import { appBaseName, appDisplayName, APP_STAGE_LABEL, RELEASE_CHANNEL } from "./branding";
+import {
+  appBaseName,
+  appDisplayName,
+  APP_STAGE_LABEL,
+  isStardustBeta,
+  RELEASE_CHANNEL,
+} from "./branding";
 import { resolveServerBackedAppDisplayName, resolveWindowTitle } from "./branding.logic";
 import { isElectron } from "./env";
 import {
@@ -59,7 +66,7 @@ import { startProviderAuthDelivery } from "./providerAuthDelivery";
 import { getRouter, type AppRouter } from "./router";
 import { appAtomRegistry } from "./rpc/atomRegistry";
 import { environmentProjects } from "./state/projects";
-import { primaryServerConfigAtom } from "./state/server";
+import { localServerConfigAtom, primaryServerConfigAtom } from "./state/server";
 import { environmentShell } from "./state/shell";
 import { installChatRouteCommands } from "./shortcuts/chatRouteCommands";
 import { startWorkspaceFocus } from "./lib/workspaceFocus";
@@ -108,6 +115,7 @@ function startClientAppearance(): void {
     }
     if (previous?.glassOpacity !== settings.glassOpacity) {
       root.style.setProperty("--glass-opacity", `${settings.glassOpacity}%`);
+      applyLiquidGlassOpacity(root, settings.glassOpacity);
       if (settings.glassOpacity === 100) {
         root.style.setProperty("--glass-blur", "0px");
       } else {
@@ -180,14 +188,16 @@ function startDocumentTitle(router: AppRouter): void {
             ),
           );
     const title = resolveWindowTitle({
-      appDisplayName: resolveServerBackedAppDisplayName({
-        baseName: appBaseName(),
-        fallbackDisplayName: appDisplayName(),
-        fallbackStageLabel: APP_STAGE_LABEL,
-        releaseChannel: RELEASE_CHANNEL,
-        primaryServerVersion:
-          appAtomRegistry.get(primaryServerConfigAtom)?.environment.serverVersion ?? null,
-      }),
+      appDisplayName: isStardustBeta
+        ? appDisplayName()
+        : resolveServerBackedAppDisplayName({
+            baseName: appBaseName(),
+            fallbackDisplayName: appDisplayName(),
+            fallbackStageLabel: APP_STAGE_LABEL,
+            releaseChannel: RELEASE_CHANNEL,
+            primaryServerVersion:
+              appAtomRegistry.get(primaryServerConfigAtom)?.environment.serverVersion ?? null,
+          }),
       projectTitle: project ? stardustDisplayText(project.title) : null,
       threadTitle: thread ? stardustDisplayText(thread.title) : null,
       ...(getClientSettings().screenReaderWindowTitle && {
@@ -195,7 +205,7 @@ function startDocumentTitle(router: AppRouter): void {
           threadStatus: windowTitleThreadStatus(thread),
         },
       }),
-      desktop: isElectron,
+      desktop: isElectron && !isStardustBeta,
     });
     // Projects change whenever any project does; most changes leave the title alone.
     if (document.title !== title) document.title = title;
@@ -327,6 +337,45 @@ export function startAppServices(): AppRouter {
   startLegacyThreadMigrationToast();
   startPermissionUpdateNotices(router);
   startThreadNotifications(appAtomRegistry, router);
+  const desktop = window.desktopBridge;
+  if (desktop?.updateResetCardReminders) {
+    appAtomRegistry.subscribe(
+      localServerConfigAtom,
+      (config) => {
+        const cards =
+          config?.providers.flatMap((provider) => {
+            const limits = provider.usageLimits;
+            if (
+              provider.driver !== "codex" ||
+              !provider.enabled ||
+              !provider.installed ||
+              provider.auth.status !== "authenticated" ||
+              !limits ||
+              limits.unavailable
+            )
+              return [];
+            return (limits.resetCredits?.reminderCards ?? []).map((card) => ({
+              accountId: `${config?.environment.environmentId}:${provider.instanceId}`,
+              alias: provider.displayName ?? "Codex",
+              cardId: card.id,
+              expiresAt: card.expiresAt,
+              windows: limits.windows
+                .filter((window) => card.windowIds.includes(window.id))
+                .map(({ usedPercent, resetsAt }) => ({
+                  usedPercent,
+                  ...(resetsAt ? { resetsAt } : {}),
+                })),
+            }));
+          }) ?? [];
+        void desktop.updateResetCardReminders?.(cards).catch(() => undefined);
+      },
+      { immediate: true },
+    );
+    desktop.onMenuAction((action) => {
+      if (!action.startsWith("reset-card:")) return;
+      void router.navigate({ to: "/usage", hash: `${action}:${Date.now()}` });
+    });
+  }
   startGuideRunNotifications(appAtomRegistry, router);
   if (isElectron) startDesktopUpdateLaunchNotice();
 

@@ -33,6 +33,11 @@ import { useThreadSelectionStore } from "../threadSelectionStore";
 import { resolveThreadRouteTarget } from "../threadRoutes";
 import { useUiStateStore } from "../uiStateStore";
 import { type CommandHandler, registerCommands } from "./dispatcher";
+import { useWorkbenchMode } from "../workbenchMode";
+import {
+  leaveWorkbenchOverlays,
+  runWorkbenchNewSession,
+} from "../components/workdesk/workdeskActions";
 
 const CHAT_ROUTE_ID = "/_chat";
 
@@ -149,6 +154,16 @@ export function installChatRouteCommands(router: AnyRouter): () => void {
         void scratch.startScratchThread(environmentId);
       },
       "chat.new": (event) => {
+        // The workbench's ⌘N is a plain new session too (DESIGN.md 原则 4): a goal for the
+        // chief is said in the chief's own conversation. It is the 「新会话」 button's own action,
+        // so the two never differ.
+        if (useWorkbenchMode.getState().mode === "orca") {
+          leaveWorkbenchOverlays();
+          if (runWorkbenchNewSession()) {
+            claim(event);
+            return;
+          }
+        }
         const groups = readProjectGroups();
         if (
           !shouldCreateNewThreadInCurrentProject(

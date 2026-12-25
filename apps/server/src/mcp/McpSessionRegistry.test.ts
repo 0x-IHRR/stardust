@@ -261,3 +261,23 @@ it.effect.each(["provider-session", "thread", "all"] as const)(
       expect(yield* registry.resolve(token)).toBeUndefined();
     }),
 );
+
+it.effect("binds delivery limits to the issued credential, not the whole account", () =>
+  Effect.gen(function* () {
+    const registry = yield* makeRegistry(() => 1000);
+    const providerInstanceId = ProviderInstanceId.make("codex");
+    const scoped = yield* registry.issue({
+      threadId: ThreadId.make("org-a"),
+      providerInstanceId,
+      deliveryScope: "local",
+    });
+    const chat = yield* registry.issue({ threadId: ThreadId.make("chat"), providerInstanceId });
+    expect(scoped.config.deliveryScope).toBe("local");
+    expect(
+      (yield* registry.resolve(scoped.config.authorizationHeader.slice(7)))?.deliveryScope,
+    ).toBe("local");
+    expect(
+      (yield* registry.resolve(chat.config.authorizationHeader.slice(7)))?.deliveryScope,
+    ).toBeUndefined();
+  }),
+);

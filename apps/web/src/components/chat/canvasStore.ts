@@ -3,7 +3,11 @@ import { createStore } from "zustand";
 import type { ThreadPanelPresentation } from "../../rightPanelLayout";
 import type { DetailsCardMeasurement } from "./ChatCanvasContext";
 import { resolveChatCanvasLayout, type ChatCanvasPreview } from "./chatCanvasLayout";
-import { resolveThreadDetailsCardLayout, THREAD_DETAILS_CARD_GAP } from "./threadDetailsCardLayout";
+import {
+  resolveThreadDetailsCardLayout,
+  THREAD_DETAILS_CARD_GAP,
+  type ThreadDetailsCardSize,
+} from "./threadDetailsCardLayout";
 
 interface CanvasEdges {
   readonly left: number;
@@ -112,6 +116,7 @@ export function resolveChatCanvasModel({
   threadRef,
   preview,
   detailsCardInlineOpen,
+  detailsCardSize = null,
 }: {
   measurements: ChatCanvasMeasurements;
   detailsCardMeasurement: DetailsCardMeasurement | null;
@@ -119,6 +124,8 @@ export function resolveChatCanvasModel({
   threadRef: ScopedThreadRef | null;
   preview: ChatCanvasPreview | null;
   detailsCardInlineOpen: boolean;
+  /** The details card's width and edge gap when not the default. */
+  detailsCardSize?: ThreadDetailsCardSize | null;
 }) {
   const container = { width: measurements.width, height: measurements.height };
   const { findBar } = measurements;
@@ -132,6 +139,7 @@ export function resolveChatCanvasModel({
     lane,
     frame: null,
     topInset: detailsCardTopInset,
+    size: detailsCardSize,
   });
   // The canvas outlives thread switches, so a measurement only counts for the
   // thread whose card is shown now.
@@ -164,6 +172,7 @@ export function resolveChatCanvasModel({
     minChatWidth: measurements.minChatWidth,
     composerHeight: measurements.composerHeight,
     detailsCard,
+    dockedInspector: detailsCardSize?.gap === 0,
     findBar,
   });
   const detailsCardPlacement = resolveThreadDetailsCardLayout({
@@ -173,13 +182,20 @@ export function resolveChatCanvasModel({
     frame: layout.frame,
     overlapsDetailsCard: layout.overlapsDetailsCard,
     topInset: detailsCardTopInset,
+    size: detailsCardSize,
   });
   const detailsCardMode: ThreadPanelPresentation = detailsCardPlacement ? "inline" : "popover";
   // Banners centre on the chat lane but may be wider than it; stop them short of the inline card.
   const laneCenter = (layout.chat.insetStart + container.width - layout.chat.insetEnd) / 2;
   const bannerMaxWidth =
     detailsCardInlineOpen && detailsCardPlacement
-      ? Math.max(0, 2 * (detailsCardPlacement.x - THREAD_DETAILS_CARD_GAP - laneCenter))
+      ? Math.max(
+          0,
+          2 *
+            (detailsCardPlacement.x -
+              (detailsCardSize?.gap ?? THREAD_DETAILS_CARD_GAP) -
+              laneCenter),
+        )
       : null;
   return {
     container,

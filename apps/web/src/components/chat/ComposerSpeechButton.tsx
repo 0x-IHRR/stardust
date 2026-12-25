@@ -1,6 +1,6 @@
 import type { VoiceInputState } from "@t3tools/client-runtime/voice-input";
 import { msg, useGT, useMessages } from "gt-react";
-import { CheckIcon, XIcon } from "lucide-react";
+import { CheckIcon, XIcon } from "~/components/stardust-icons";
 import { useEffect, useState, type PointerEvent, type ReactElement } from "react";
 
 import { VoiceInputErrorPill } from "./VoiceInputErrorPill";

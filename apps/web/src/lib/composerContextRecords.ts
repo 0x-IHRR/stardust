@@ -558,6 +558,7 @@ export function attachmentContextRecord(
 }
 
 export function buildMessageContext(input: {
+  chiefConversation?: boolean;
   terminalContexts: ReadonlyArray<TerminalContextDraft>;
   reviewComments: ReadonlyArray<ReviewCommentContext>;
   previewAnnotations: ReadonlyArray<PreviewAnnotationPayload>;
@@ -584,6 +585,7 @@ export function buildMessageContext(input: {
     ),
     ...(input.attachments ?? []).map(attachmentContextRecord),
   ];
+  if (input.chiefConversation) return { version: 1, records, chiefConversation: true };
   return records.length === 0 ? undefined : { version: 1, records };
 }
 

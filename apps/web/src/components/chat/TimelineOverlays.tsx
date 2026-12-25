@@ -1,7 +1,7 @@
 import { T } from "gt-react";
 import { useUiText } from "~/i18n/useUiText";
 
-import { ArrowDownIcon, ChevronDownIcon, PaperclipIcon } from "lucide-react";
+import { ArrowDownIcon, ChevronDownIcon, PaperclipIcon } from "~/components/stardust-icons";
 
 import { Button } from "../ui/button";
 

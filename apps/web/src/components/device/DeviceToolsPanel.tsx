@@ -2,7 +2,7 @@
 import { uiText } from "~/i18n";
 import type { DeviceHubAccess } from "@t3tools/client-runtime/state/deviceHubAccess";
 import type { DevicePermission, DeviceSummary, DeviceTextSize } from "@t3tools/contracts";
-import { ChevronDown, X } from "lucide-react";
+import { ChevronDown, X } from "~/components/stardust-icons";
 import { useAtomValue } from "@effect/atom-react";
 import { msg, T, useGT, useMessages } from "gt-react";
 import { useState } from "react";

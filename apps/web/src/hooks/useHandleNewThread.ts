@@ -119,6 +119,8 @@ export function createNewThreadHandler(router: AnyRouter) {
       prompt?: string;
       /** Always create a fresh local draft, preserving any populated draft. */
       forceNew?: boolean;
+      /** Opens a fresh draft on this driver's model when an enabled instance offers it (the chief butler runs on Claude Opus). */
+      preferredModel?: { readonly driver: string; readonly model: string };
     },
   ): Promise<{ draftId: DraftId; threadId: ThreadId } | null> => {
     const projects = readProjects();
@@ -445,6 +447,24 @@ export function createNewThreadHandler(router: AnyRouter) {
         if (modelSelectionOverride) {
           setModelSelection(draftId, modelSelectionOverride, { replaceOptions: true });
         }
+      }
+      const preferredModel = options?.preferredModel;
+      const preferredProvider = preferredModel
+        ? environmentServerConfigs
+            .get(projectRef.environmentId)
+            ?.providers.find(
+              (provider) =>
+                provider.enabled &&
+                provider.driver === preferredModel.driver &&
+                provider.models.some((model) => model.slug === preferredModel.model),
+            )
+        : undefined;
+      if (preferredModel && preferredProvider) {
+        setModelSelection(
+          draftId,
+          { instanceId: preferredProvider.instanceId, model: preferredModel.model },
+          { replaceOptions: true, explicit: true },
+        );
       }
       seedPrompt(draftId);
       defaultEnvMode?.applyProjectFile(draftId);

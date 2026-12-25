@@ -51,6 +51,7 @@ import { readPreparedConnection } from "../../state/session";
 import { recallComposerMessage } from "./composerPromptHistory";
 import { fileContextReference, imageContextReference } from "../../lib/composerContextRecords";
 import { formatInlineContextReference } from "../../lib/composerContextReferences";
+import { uiText } from "../../i18n";
 
 // Kept per route so a send in flight, and the multiple-model selections, survive
 // ChatView remounting while the user navigates.
@@ -134,6 +135,7 @@ export async function startFanoutThread(input: {
                             "The previous request may already be running. Check its thread first. Allow another send that could create a duplicate thread?",
                           ),
                         ),
+                        { confirmLabel: uiText("Allow retry") },
                       )
                       .then(
                         (confirmed) => {

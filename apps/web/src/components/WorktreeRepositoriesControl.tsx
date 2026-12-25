@@ -3,7 +3,7 @@ import {
   type WorktreeRepositoryChoice,
 } from "@t3tools/client-runtime/state/thread-repositories";
 import type { EnvironmentProject } from "@t3tools/client-runtime/state/shell";
-import { ChevronDownIcon, FolderGitIcon, GitBranchIcon } from "lucide-react";
+import { ChevronDownIcon, FolderGitIcon, GitBranchIcon } from "~/components/stardust-icons";
 import { T, useGT, useMessages } from "gt-react";
 import { memo, useState } from "react";
 

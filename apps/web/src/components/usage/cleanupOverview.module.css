@@ -9,8 +9,8 @@
   grid-template-rows: 0fr;
   opacity: 0;
   transition:
-    grid-template-rows 280ms cubic-bezier(0.32, 0.72, 0, 1),
-    opacity 200ms ease;
+    grid-template-rows var(--motion-expand) var(--motion-ease-standard),
+    opacity var(--motion-enter) var(--motion-ease-standard);
 }
 .scanWrap[data-scanning] {
   grid-template-rows: 1fr;
@@ -115,7 +115,7 @@
 .arc {
   stroke: var(--primary);
   stroke-linecap: round;
-  transition: stroke-dasharray 650ms cubic-bezier(0.3, 0.7, 0.2, 1);
+  transition: stroke-dasharray 650ms var(--motion-ease-standard);
 }
 .tick {
   stroke: var(--warning);
@@ -198,7 +198,7 @@
 .group > summary::before {
   content: "›";
   color: var(--muted-foreground);
-  transition: transform 180ms cubic-bezier(0.3, 0.7, 0.2, 1);
+  transition: transform var(--motion-exit) var(--motion-ease-standard);
 }
 .group[open] > summary::before {
   transform: rotate(90deg);
@@ -273,18 +273,18 @@
   border-radius: 10px;
   color: var(--success);
   font-size: 12px;
-  animation: settle 420ms cubic-bezier(0.3, 0.7, 0.2, 1) both;
+  animation: settle 420ms var(--motion-ease-standard) both;
 }
 .number {
   display: inline-block;
-  animation: settle 500ms cubic-bezier(0.3, 0.7, 0.2, 1) both;
+  animation: settle 500ms var(--motion-ease-standard) both;
 }
 .scan {
   font-size: 12px;
   color: var(--info);
   border-left: 2px solid var(--info);
   padding-left: 10px;
-  animation: settle 400ms cubic-bezier(0.3, 0.7, 0.2, 1) both;
+  animation: settle 400ms var(--motion-ease-standard) both;
 }
 @keyframes settle {
   from {
@@ -460,7 +460,7 @@
 }
 .entry input {
   accent-color: var(--primary);
-  transition: transform 0.15s cubic-bezier(0.3, 0.7, 0.2, 1);
+  transition: transform var(--motion-swap) var(--motion-ease-standard);
 }
 .entry input:active {
   transform: scale(0.88);

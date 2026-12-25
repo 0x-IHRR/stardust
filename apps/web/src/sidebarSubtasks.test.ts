@@ -69,6 +69,21 @@ const project = (id: string): SidebarProjectSnapshot => ({
   remoteEnvironmentLabels: [],
 });
 describe("subtask sidebar tree", () => {
+  it("shows a routed task once in its own project without losing its parent link", () => {
+    const c = child("routed", { lineage: { ...child("routed").lineage, routedToProject: true } });
+    const groups = groupSidebarWithSubtasks(
+      [project("original"), project("child-project")],
+      [parent, c],
+      new Map(),
+      {},
+    );
+    expect(
+      groups
+        .filter((g) => g.providerThreadKeys?.has(subtaskThreadKey(c)))
+        .map((g) => g.sourceProjectKey),
+    ).toEqual(["child-project"]);
+    expect(c.lineage.parentThreadId).toBe(parent.id);
+  });
   it("keeps children under parents across provider/project placements, with fork rows independent", () => {
     const c = child("c"),
       fork = child("fork", {

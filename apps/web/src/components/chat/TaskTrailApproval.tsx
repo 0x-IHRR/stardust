@@ -1,14 +1,15 @@
+import { readScope } from "./readApprovalGroups";
 import { useUiText } from "~/i18n/useUiText";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import { ShieldCheckIcon, FilePenIcon, TerminalIcon } from "lucide-react";
+import { ShieldCheckIcon, FilePenIcon, TerminalIcon } from "~/components/stardust-icons";
 import type { ProviderApprovalDecision, RuntimeRequestId } from "@t3tools/contracts";
 import type { PendingApproval } from "../../session-logic";
 import { approvalPresentation, approvalResultLabel } from "../../approvalPresentation";
 import { approvalOptionLabel } from "../../i18n/approval";
 import { fullAccessOverrideExplanation } from "@t3tools/client-runtime/state/thread-requests";
-import { animateWorkbenchOnce } from "../../lib/workbenchMotion";
+import { MOTION, animateWorkbenchOnce } from "../../lib/workbenchMotion";
 import { useStableCallback } from "../../hooks/useStableCallback";
-import { DEFAULT_APPROVAL_OPTIONS } from "./ComposerPendingApprovalActions";
+import { DEFAULT_APPROVAL_OPTIONS, readDecisionLabel } from "./ComposerPendingApprovalActions";
 
 export interface TrailApprovalInput {
   readonly pending: readonly PendingApproval[];
@@ -55,14 +56,20 @@ function ApprovalCard({
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [expanded, setExpanded] = useState(false);
+  const scope = readScope(approval);
+  const group = scope ? input.pending.filter((a) => readScope(a) === scope) : [approval];
+  const batch = group.length > 1;
   const info = approvalPresentation(approval);
-  const options = approval.options ?? DEFAULT_APPROVAL_OPTIONS;
-  const held = input.heldRequestIds?.has(approval.requestId) === true;
+  const allOptions = approval.options ?? DEFAULT_APPROVAL_OPTIONS;
+  const options = batch
+    ? allOptions.filter((o) => o.decision === "accept" || o.decision === "decline")
+    : allOptions;
+  const held = group.some((a) => input.heldRequestIds?.has(a.requestId));
   const disabled =
     input.disabled ||
     held ||
     pending ||
-    input.respondingRequestIds.includes(approval.requestId) ||
+    group.some((a) => input.respondingRequestIds.includes(a.requestId)) ||
     approval.responseCapability !== "live";
   const respond = useStableCallback(async (decision: ProviderApprovalDecision) => {
     if (disabled || inFlight.current || !options.some((option) => option.decision === decision))
@@ -71,12 +78,15 @@ function ApprovalCard({
     setPending(true);
     setError(null);
     try {
-      const result = await input.onRespond(approval.requestId, decision);
+      const results = await Promise.all(group.map((a) => input.onRespond(a.requestId, decision)));
       if (
-        !result ||
-        typeof result !== "object" ||
-        !("_tag" in result) ||
-        result._tag !== "Success"
+        results.some(
+          (result) =>
+            !result ||
+            typeof result !== "object" ||
+            !("_tag" in result) ||
+            result._tag !== "Success",
+        )
       ) {
         setError(
           uiText("The request hasn’t been submitted. Retry or check the conversation error."),
@@ -141,7 +151,7 @@ function ApprovalCard({
           { opacity: 0, transform: "translateY(8px)" },
           { opacity: 1, transform: "translateY(0)" },
         ],
-        { duration: 300, easing: "ease-out" },
+        { duration: 300, easing: MOTION.ease.standard },
       );
   }, []);
   const Icon =
@@ -165,10 +175,10 @@ function ApprovalCard({
       <div className="trail-approval-heading">
         <Icon size={15} aria-hidden />
         <strong>{info.title}</strong>
-        {input.pending.length > 1 ? (
+        {input.pending.length > group.length ? (
           <span>
             {uiText("And ")}
-            {input.pending.length - 1} {uiText(" more")}
+            {input.pending.length - group.length} {uiText(" more")}
           </span>
         ) : null}
       </div>
@@ -200,6 +210,14 @@ function ApprovalCard({
           {expanded ? uiText("Hide details.") : uiText("Show full command or path")}
         </button>
       ) : null}
+      {group.slice(1).map((a) => (
+        <pre key={a.requestId} className="trail-approval-code" data-expanded="true">
+          <code>
+            {a.detail}
+            {a.reason ? "\n" + a.reason : ""}
+          </code>
+        </pre>
+      ))}
       {approval.fullAccessOverride ? (
         <p>{uiText(fullAccessOverrideExplanation(approval.fullAccessOverride))}</p>
       ) : null}
@@ -220,7 +238,9 @@ function ApprovalCard({
             aria-description={option.warning}
             onClick={() => void respond(option.decision)}
           >
-            {approvalOptionLabel(option.label)}
+            {batch
+              ? readDecisionLabel(option.decision, group.length)
+              : approvalOptionLabel(option.label)}
             {option.warning ? <small>{uiText(option.warning)}</small> : null}
           </button>
         ))}

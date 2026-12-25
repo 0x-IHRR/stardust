@@ -2,7 +2,7 @@ import { readUiLocale } from "~/i18n";
 import { chineseDuration } from "~/i18n/conversationLabel";
 import { useUiText } from "~/i18n/useUiText";
 import { useId, useState } from "react";
-import { ChevronDownIcon, ChevronRightIcon, CheckIcon } from "lucide-react";
+import { ChevronDownIcon, ChevronRightIcon, CheckIcon } from "~/components/stardust-icons";
 import type { OrchestrationV2PlanStep } from "@t3tools/contracts";
 import type { TaskProgressSnapshot } from "../../taskProgress";
 

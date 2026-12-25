@@ -7,6 +7,7 @@ import * as Schema from "effect/Schema";
 import { mergeProviderInstanceEnvironment } from "@t3tools/provider-core/server/instanceEnvironment";
 import { expandHomePath } from "@t3tools/provider-core/server/pathExpansion";
 import * as HostProcess from "@t3tools/shared/HostProcess";
+import { mergePathValues } from "@t3tools/shared/shell";
 
 import { readClaudeSettingsEnv } from "./ClaudeSkills.ts";
 
@@ -62,6 +63,19 @@ const CLAUDE_HOST_SESSION_VARIABLES = [
   "CLAUDE_AGENT_SDK_VERSION",
 ];
 
+export const withClaudeInstallPath = Effect.fnUntraced(function* (env: NodeJS.ProcessEnv) {
+  const platform = yield* HostProcess.Platform;
+  const home = yield* HostProcess.HomeDirectory;
+  const path = yield* Path.Path;
+  const pathKey =
+    platform === "win32"
+      ? (Object.keys(env).find((key) => key.toUpperCase() === "PATH") ?? "PATH")
+      : "PATH";
+  const profile = platform === "win32" ? env.USERPROFILE : env.HOME;
+  const installedBin = path.join(profile?.trim() || home, ".local", "bin");
+  return { ...env, [pathKey]: mergePathValues(env[pathKey], installedBin, platform) };
+});
+
 /**
  * Base env for the Claude processes T3 Code runs, before `makeClaudeEnvironment`.
  * Claude Code reads its entrypoint from the process env, not its settings `env`, so T3 Code applies that override itself.
@@ -79,7 +93,10 @@ export const mergeClaudeProcessEnvironment = Effect.fn("mergeClaudeProcessEnviro
   // The desktop runs the server as Node through Electron. Commands Claude runs inherit its env, so
   // an Electron app they start (T3 Code itself, VS Code) would run as Node and exit.
   delete baseEnvironment.ELECTRON_RUN_AS_NODE;
-  const environment = yield* mergeProviderInstanceEnvironment(instanceEnvironment, baseEnvironment);
+  const environment = yield* mergeProviderInstanceEnvironment(
+    instanceEnvironment,
+    baseEnvironment,
+  ).pipe(Effect.flatMap(withClaudeInstallPath));
   const settingsEntrypoint = (yield* readClaudeSettingsEnv(config, undefined, environment))
     .CLAUDE_CODE_ENTRYPOINT;
   return settingsEntrypoint

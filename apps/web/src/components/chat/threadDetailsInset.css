@@ -1,0 +1,101 @@
+[data-thread-details-attention] {
+  display: inline-block;
+  width: 6px;
+  height: 6px;
+  flex: none;
+  border-radius: 50%;
+  background: var(--lg-attention, #d89515);
+}
+
+html:root[data-workbench="orca"] [data-thread-details-card] {
+  --details-hairline: color-mix(in srgb, var(--foreground) 9%, transparent);
+  background: light-dark(#f4f4f6, var(--background));
+  background-image: none;
+  border: 0;
+  box-shadow: var(--lg-glass-shadow);
+  backdrop-filter: none;
+
+  [data-inspector-tabs] {
+    margin-inline: 16px;
+    margin-top: 16px;
+    width: calc(100% - 32px);
+  }
+
+  [data-thread-details-section] {
+    padding: 6px 16px 8px;
+    border-top: 0;
+  }
+
+  [data-thread-details-section] + [data-thread-details-section] {
+    margin-top: 4px;
+  }
+
+  [data-thread-details-label] {
+    color: var(--muted-foreground);
+    font-size: 11px;
+    font-weight: 600;
+  }
+
+  :is(
+    [data-thread-details-group] > li + li,
+    [data-thread-details-section] > ul > li + li,
+    .artifact-wall-row + .artifact-wall-row
+  ) {
+    border-top: 0.5px solid var(--details-hairline);
+  }
+
+  [data-thread-details-group] > li {
+    margin: 0;
+    padding: 8px 10px;
+    border-bottom: 0;
+  }
+
+  :is([data-artifact-wall], [data-org-work-items-panel]) {
+    padding-inline: 16px;
+  }
+
+  :is(
+    [data-thread-details-row-label],
+    [data-thread-details-section] button[class*="text-[13px]"],
+    .artifact-wall-row button > span.min-w-0
+  ) {
+    font-size: 13px;
+    font-weight: 400;
+  }
+
+  :is([data-thread-details-meta], .tabular-nums, .artifact-wall-row small) {
+    color: var(--muted-foreground);
+    font-size: 11px;
+    font-weight: 400;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .artifact-wall-row .text-primary {
+    color: var(--muted-foreground);
+  }
+
+  :is([data-thread-details-section], [data-thread-details-group], .artifact-wall-row)
+    svg[data-stardust-icon] {
+    stroke-width: 1.75px;
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  [data-inspector-panel] {
+    transition:
+      opacity var(--motion-hover) var(--motion-ease-standard),
+      visibility var(--motion-hover);
+  }
+
+  [data-inspector-panel="active"] {
+    @starting-style {
+      opacity: 0;
+    }
+  }
+}
+
+[data-inspector-panel="inactive"] {
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+}

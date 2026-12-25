@@ -22,7 +22,7 @@ import { isCommandPaletteOpen } from "../../commandPaletteBus";
 import { isModelPickerOpen } from "../../modelPickerVisibility";
 import { sidebarProviderLabel } from "../../sidebarProviderGrouping";
 import { useEffect, useRef, useState } from "react";
-import { BookmarkIcon, XIcon } from "lucide-react";
+import { BookmarkIcon, XIcon } from "~/components/stardust-icons";
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import type { ScopedThreadRef } from "@t3tools/contracts";
 import type { SidebarThreadSummary } from "../../types";
@@ -70,6 +70,7 @@ import { SidebarMenu, SidebarMenuItem } from "../ui/sidebar";
 // Read the clock only from event handlers and the committed-navigation effect.
 const visitTimestamp = () => new Date().toISOString();
 
+import {boardDisposition} from "../../taskBoard.logic";
 export function WorkbenchInbox({
   threads,
   projects,
@@ -90,8 +91,7 @@ export function WorkbenchInbox({
   const boardAttention =
     boardTasks?.tasks.filter(
       (task) =>
-        !task.snoozed &&
-        (task.state === "user" || task.state === "blocked") &&
+        boardDisposition(task,now)==="action" &&
         linkedBoardThread(task, threads) !== null &&
         !resumeRequestHidden(
           `board:${task.folder}`,
@@ -163,6 +163,7 @@ export function WorkbenchInbox({
     ),
   ].filter(
     (thread) =>
+      reasons.get(inboxThreadKey(thread))!=="运行失败" &&
       !effectiveSnoozed(thread, { now: `${nowMinute}:00Z` }) &&
       !resumeRequestHidden(
         inboxThreadKey(thread),

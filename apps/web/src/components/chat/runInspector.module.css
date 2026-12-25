@@ -1,0 +1,377 @@
+.panel {
+  --subtask-hover: rgb(118 118 128 / 9.5%);
+  --subtask-press: rgb(118 118 128 / 15.5%);
+  --subtask-selected: rgb(118 118 128 / 12%);
+  --subtask-muted: var(--muted-foreground);
+  --subtask-secondary: color-mix(in srgb, var(--muted-foreground) 82%, var(--foreground));
+  --subtask-outline: rgb(0 0 0 / 14%);
+  --subtask-approval: #a86006;
+  --subtask-approval-fill: rgb(255 159 10 / 12%);
+  --subtask-failed: #c92a2f;
+  --subtask-failed-fill: rgb(229 72 77 / 12%);
+  --subtask-chip: rgb(118 118 128 / 8%);
+
+  @variant dark {
+    --subtask-hover: rgb(255 255 255 / 7%);
+    --subtask-press: rgb(255 255 255 / 15.5%);
+    --subtask-selected: rgb(255 255 255 / 10%);
+    --subtask-outline: rgb(255 255 255 / 20%);
+    --subtask-approval: #ffb340;
+    --subtask-approval-fill: rgb(255 159 10 / 18%);
+    --subtask-failed: #ff7a7f;
+    --subtask-failed-fill: rgb(229 72 77 / 20%);
+    --subtask-chip: rgb(255 255 255 / 8%);
+  }
+
+  display: grid;
+  min-width: 0;
+  gap: 8px;
+  padding: 4px 8px 12px;
+  font-size: 12px;
+  line-height: 1.45;
+}
+
+.groupTitle {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 12px 5px;
+  color: var(--subtask-muted);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.groupTitle[data-subtask-attention-title] {
+  color: var(--foreground);
+}
+
+.count {
+  display: inline-flex;
+  min-width: 16px;
+  height: 16px;
+  align-items: center;
+  justify-content: center;
+  padding-inline: 5px;
+  border-radius: 9999px;
+  background: var(--subtask-approval-fill);
+  color: var(--subtask-approval);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+
+.row {
+  position: relative;
+  display: grid;
+  min-width: 0;
+  grid-template-columns: 16px minmax(0, 1fr) 12px;
+  gap: 8px;
+  padding: 9px 10px 9px 12px;
+  border-radius: 10px;
+  background: transparent;
+  transition: background-color var(--motion-hover) var(--motion-ease-standard);
+}
+
+.row + .row {
+  margin-top: 2px;
+}
+
+.row:not([data-subtask-attention]) + .row:not([data-subtask-attention])::before {
+  position: absolute;
+  inset: -1.25px 12px auto;
+  height: 0.5px;
+  background: var(--apple-hair, var(--border));
+  content: "";
+  transition: opacity var(--motion-hover) var(--motion-ease-standard);
+}
+
+.row:is(:hover, :focus-within, [data-subtask-selected])::before,
+.row:is(:hover, :focus-within, [data-subtask-selected]) + .row::before {
+  opacity: 0;
+}
+
+.row > svg {
+  margin-top: 1px;
+}
+
+.row[data-subtask-openable] {
+  cursor: pointer;
+}
+
+.row[data-subtask-openable]:is(:hover, :focus-within) {
+  background: var(--subtask-hover);
+}
+
+.row[data-subtask-selected] {
+  background: var(--subtask-selected);
+}
+
+.row[data-subtask-selected]::after {
+  position: absolute;
+  inset: 8px auto 8px 3px;
+  width: 2px;
+  border-radius: 1px;
+  background: var(--subtask-muted);
+  opacity: 0.7;
+  pointer-events: none;
+  content: "";
+}
+
+.row:has(.title:active) {
+  background: var(--subtask-press);
+  transition-duration: var(--motion-press);
+}
+
+.row:has(.title:focus-visible) {
+  outline: 2px solid var(--ring);
+  outline-offset: -2px;
+}
+
+.body {
+  min-width: 0;
+}
+
+.heading,
+.line,
+.meta {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: 6px;
+}
+
+.heading {
+  min-height: 18px;
+}
+
+.title,
+.meta > span:last-child,
+.activity,
+.link span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.title {
+  flex: 1;
+  color: var(--foreground);
+  text-align: start;
+  font-size: 13px;
+  font-weight: 500;
+}
+
+button.title {
+  cursor: inherit;
+  outline: none;
+}
+
+/* Stretch the native title button across the row. Sibling controls stay above its hit area. */
+button.title::after {
+  position: absolute;
+  z-index: 1;
+  inset: 0;
+  border-radius: inherit;
+  content: "";
+}
+
+.row[data-subtask-attention] {
+  --subtask-status: var(--subtask-approval);
+  --subtask-status-fill: var(--subtask-approval-fill);
+}
+
+.row[data-subtask-attention="failed"] {
+  --subtask-status: var(--subtask-failed);
+  --subtask-status-fill: var(--subtask-failed-fill);
+}
+
+.row[data-subtask-attention] .title {
+  font-weight: 600;
+}
+
+.tag,
+.when {
+  flex: none;
+  white-space: nowrap;
+}
+
+.tag {
+  color: var(--subtask-status);
+  font-weight: 600;
+}
+
+.when,
+.line,
+.activity,
+.error {
+  color: var(--subtask-muted);
+}
+
+.when {
+  font-variant-numeric: tabular-nums;
+}
+
+.line {
+  min-height: 17px;
+  margin-top: 1px;
+}
+
+.meta {
+  gap: 5px;
+}
+
+.meta > :first-child {
+  flex: none;
+}
+
+.activity {
+  margin-top: 2px;
+}
+
+.row[data-subtask-attention] .activity {
+  color: var(--subtask-secondary);
+}
+
+.actions {
+  display: flex;
+  min-height: 24px;
+  margin-top: 8px;
+}
+
+.action,
+.link {
+  position: relative;
+  z-index: 2;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  cursor: pointer;
+  transition: background-color var(--motion-hover) var(--motion-ease-standard);
+}
+
+.action {
+  height: 24px;
+  padding: 0 10px 0 8px;
+  border-radius: 8px;
+  background: var(--card);
+  box-shadow: inset 0 0 0 0.5px var(--subtask-outline);
+  color: var(--subtask-status);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.action:enabled:hover {
+  background: var(--subtask-status-fill);
+}
+
+.action:enabled:active,
+.link:active {
+  background: var(--subtask-press);
+}
+
+.action:disabled {
+  cursor: default;
+  opacity: 0.55;
+}
+
+.action:focus-visible,
+.link:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 1px;
+}
+
+.enter svg,
+.action svg,
+.link svg {
+  width: 12px;
+  height: 12px;
+  flex: none;
+}
+
+.error {
+  margin-top: 3px;
+}
+
+.enter {
+  grid-column: 3;
+  align-self: center;
+  display: flex;
+  height: 24px;
+  align-items: center;
+  gap: 2px;
+  color: var(--subtask-secondary);
+  opacity: 0;
+  pointer-events: none;
+  translate: -2px 0;
+  transition:
+    opacity var(--motion-hover) var(--motion-ease-standard),
+    translate var(--motion-hover) var(--motion-ease-standard);
+}
+
+.row:is(:hover, :focus-within) .enter {
+  opacity: 1;
+  translate: none;
+}
+
+.row[data-subtask-phase="done"] {
+  align-items: center;
+  padding-block: 7px;
+}
+
+.row[data-subtask-phase="done"] .title {
+  flex: 0 1 auto;
+  color: var(--subtask-secondary);
+  font-weight: 400;
+}
+
+.row[data-subtask-phase="done"]:is(:hover, :focus-within) .title {
+  color: var(--foreground);
+}
+
+.row[data-subtask-phase="done"] .heading {
+  min-height: 22px;
+}
+
+.row[data-subtask-phase="done"] .when {
+  margin-inline-start: auto;
+  text-align: end;
+}
+
+.link {
+  min-width: 0;
+  max-width: 55%;
+  height: 22px;
+  padding: 0 8px 0 6px;
+  border-radius: 6px;
+  background: var(--subtask-chip);
+  color: var(--subtask-secondary);
+  font-size: 11.5px;
+}
+
+.link:hover {
+  background: var(--subtask-press);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .row,
+  .row::before,
+  .action,
+  .link {
+    transition: none;
+  }
+
+  .row .enter {
+    translate: none;
+    transition: opacity 180ms linear;
+  }
+}
+
+.mark {
+  color: var(--subtask-muted);
+}
+.row[data-subtask-attention="approval"] .mark {
+  color: var(--subtask-approval);
+}
+.row[data-subtask-attention="failed"] .mark {
+  color: var(--subtask-failed);
+}

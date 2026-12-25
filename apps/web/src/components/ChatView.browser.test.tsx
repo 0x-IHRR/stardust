@@ -38,6 +38,7 @@ import { startWorkspaceFocus } from "~/lib/workspaceFocus";
 import { usePromptStashStore } from "~/promptStashStore";
 import { useRightPanelStore } from "~/rightPanelStore";
 import { getRouter } from "~/router";
+import { useWorkbenchMode } from "~/workbenchMode";
 import { serverEnvironment } from "~/state/server";
 import { appAtomRegistry } from "~/rpc/atomRegistry";
 import { environmentThreadDetails } from "~/state/threads";
@@ -1323,7 +1324,7 @@ it("a subagent tab shows its read-only bar under no header of its own", async ()
   const parent = threadWithHistory("subagent-parent", 1);
   const subagent = {
     ...threadWithHistory("subagent-child", 1),
-    providerSubagentOf: parent.id,
+    delegatedFrom: { environmentId: ENVIRONMENT_ID, threadId: parent.id, title: parent.title },
     olderSettled: true as const,
   };
   await page.viewport(1400, 900);
@@ -1546,3 +1547,89 @@ it("opens a side chat with the selected reply quoted and focuses the draft witho
     });
   }
 });
+
+it.each(["delegated", "ordinary", "scrolled"] as const)(
+  "leaves room above the first workbench bubble in the %s thread",
+  async (kind) => {
+    using _locale = testUiLocale("zh-CN");
+    using _style = captureWorkbenchStyle();
+    const previousMode = useWorkbenchMode.getState().mode;
+    using _mode = {
+      [Symbol.dispose]: () => useWorkbenchMode.getState().setMode(previousMode),
+    };
+    useWorkbenchMode.getState().setMode("orca");
+    await page.viewport(1440, 900);
+    const parent = { ...threadWithHistory("spacing-parent", 1), title: "星尘总管家" };
+    const history = threadWithHistory(`spacing-${kind}`, kind === "scrolled" ? 10 : 1);
+    const thread = {
+      ...history,
+      title: kind === "delegated" ? "调研：核对对话间距" : "普通会话：核对对话间距",
+      ...(kind === "delegated"
+        ? {
+            delegatedFrom: {
+              environmentId: ENVIRONMENT_ID,
+              threadId: parent.id,
+              title: parent.title,
+            },
+            items: history.items.map((item, index) =>
+              index === 0 && item.type === "user_message"
+                ? {
+                    ...item,
+                    createdBy: "agent" as const,
+                    senderThreadId: parent.id,
+                    text: "Act as the research sub-agent for this task.",
+                  }
+                : item,
+            ),
+          }
+        : {}),
+    };
+    using _environment = installFakeEnvironment([parent, thread]);
+    __setClientSettingsForTests({
+      ...DEFAULT_CLIENT_SETTINGS,
+      language: "zh",
+      onboardingCompletedAt: "2026-01-01T00:00:00.000Z",
+    });
+    const router = getRouter(
+      createMemoryHistory({ initialEntries: [`/${ENVIRONMENT_ID}/${thread.id}`] }),
+    );
+    await router.load();
+    await using _app = await render(<AppRoot router={router} />, { router: false });
+    const header = await vi.waitFor(() => {
+      const element = document.querySelector("[data-chat-header]");
+      expect(element).not.toBeNull();
+      return element!;
+    });
+    const scroller = await vi.waitFor(() => {
+      const element = document.querySelector<HTMLElement>(".messages-timeline-scroll");
+      expect(element).not.toBeNull();
+      return element!;
+    });
+    const firstBubble = () =>
+      scroller.querySelector(`[data-message-id="${thread.id}-user-0"] [data-user-message-bubble]`);
+    await vi.waitFor(() => {
+      scroller.scrollTop = 0;
+      expect(firstBubble()).not.toBeNull();
+    });
+    const headerBottom = header.getBoundingClientRect().bottom;
+    const gap = firstBubble()!.getBoundingClientRect().top - headerBottom;
+    if (kind === "delegated") {
+      expect(firstBubble()!.textContent).toContain(parent.title);
+      expect(firstBubble()!.closest('[data-user-message-attribution="agent"]')).not.toBeNull();
+    }
+    const shots = import.meta.env.VITE_STARDUST_SPACING_SHOTS;
+    if (shots && kind !== "scrolled") {
+      await page.screenshot({ path: `__spacing_shots__/${kind}.png`, animations: "disabled" });
+    }
+    if (kind === "scrolled") {
+      scroller.scrollTop = 250;
+      await vi.waitFor(() => expect(scroller.scrollTop).toBeGreaterThan(0));
+      expect(header.getBoundingClientRect().bottom).toBe(headerBottom);
+      expect(scroller.getBoundingClientRect().top).toBeGreaterThanOrEqual(headerBottom);
+      if (shots) {
+        await page.screenshot({ path: "__spacing_shots__/scrolled.png", animations: "disabled" });
+      }
+    }
+    expect(gap).toBe(30);
+  },
+);

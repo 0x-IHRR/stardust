@@ -41,8 +41,8 @@ import {
   PresentationIcon,
   StarIcon,
   TriangleAlertIcon,
-  type LucideIcon,
-} from "lucide-react";
+  type IconComponent,
+} from "~/components/stardust-icons";
 import {
   AssetWorkspaceAssetNotFoundError,
   AuthPreviewOperateScope,
@@ -295,7 +295,7 @@ const ARTIFACT_TEMPLATE_ICON_BY_KIND = {
   image: ImageIcon,
   email: MailIcon,
   slack: MessageSquareIcon,
-} satisfies Record<CodexArtifactTemplateKind, LucideIcon>;
+} satisfies Record<CodexArtifactTemplateKind, IconComponent>;
 
 function CodexArtifactTemplateCard(props: {
   readonly template: CodexArtifactTemplate;
@@ -2119,7 +2119,7 @@ function ChatMarkdown({
       className={cn(
         "chat-markdown w-full min-w-0 [overflow-wrap:anywhere] [word-break:break-word]",
         !inline &&
-          "text-sm leading-relaxed text-foreground/[calc(90%+var(--appearance-contrast-boost)/10)]",
+          "text-(length:--chat-prose-size) leading-(--chat-prose-leading) text-foreground/[calc(var(--chat-prose-opacity)+var(--appearance-contrast-boost)/10)]",
         className,
       )}
       data-streaming={

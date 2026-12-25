@@ -1,3 +1,4 @@
+import { McpStartupRow } from "./McpStartupRow";
 import { mentionsInternalBrand } from "~/lib/mentionsInternalBrand";
 import { stardustDisplayText } from "@t3tools/shared/stardustDisplayText";
 import { ExpandableText } from "../settings/ExpandableText";
@@ -51,7 +52,7 @@ import {
   ExternalLinkIcon,
   XIcon,
   RotateCcwIcon,
-} from "lucide-react";
+} from "~/components/stardust-icons";
 import { Button, InlineButton } from "../ui/button";
 import { useAssetUrls } from "../../assets/assetUrls";
 import { observeResize } from "../../lib/observeResize";
@@ -244,6 +245,10 @@ type WorkEntryRowProps = {
 export const SimpleWorkEntryRow = memo(function SimpleWorkEntryRow(props: WorkEntryRowProps) {
   const ctx = use(TimelineRowCtx);
   const item = props.workEntry.projectedItem?.item;
+  if (props.workEntry.mcpFailures)
+    return (
+      <McpStartupRow failures={props.workEntry.mcpFailures} onToggleEntry={props.onToggleEntry} />
+    );
   const childThreadId =
     item?.type === "notification" ? notificationChildThreadId(item.source) : undefined;
   if (item?.type !== "notification" || childThreadId === undefined) {
@@ -738,7 +743,7 @@ function WorkEntryLogRow(props: WorkEntryRowProps) {
             <span className="flex size-4 shrink-0 items-center justify-center" aria-hidden>
               <ChevronRightIcon
                 className={cn(
-                  "size-3 shrink-0 text-icon-muted opacity-70 transition-transform duration-200",
+                  "size-3 shrink-0 text-icon-muted opacity-70 transition-transform duration-(--motion-enter)",
                   expanded && "rotate-90",
                 )}
               />

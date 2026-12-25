@@ -503,11 +503,91 @@ it.effect("a fixed-time slot missed while the server was off shows on the task",
     expect(listed?.id).toBe(taskId);
     expect(yield* Ref.get(launches)).toBe(1);
     expect(listed?.nextRunAt).toBe(DateTime.formatIso(DateTime.toUtc(at(9, 0, 2))));
+    expect(listed?.lastRunError).toBe("已跳过");
+    expect(listed?.lastRunStatus).not.toBe("failed");
     // The skipped slot must not read as the earlier manual run's clean success.
     expect({ status: listed?.lastRunStatus, error: listed?.lastRunError }).not.toEqual({
       status: "succeeded",
       error: null,
     });
+  }).pipe(Effect.provide(SqlitePersistence.layerMemory)),
+);
+
+it.effect("catches up a weekly slot only once across two restarts and clock rollback", () =>
+  Effect.gen(function* () {
+    const at = (hour: number, minute = 0, day = 1) =>
+      DateTime.makeZonedUnsafe(
+        { year: 2026, month: 7, day, hour, minute, second: 0, millisecond: 0 },
+        { timeZone: DateTime.zoneMakeLocal(), adjustForTimeZone: true },
+      );
+    yield* TestClock.setTime(DateTime.toEpochMillis(at(8)));
+    const launches = yield* Ref.make(0);
+    const layerDependencies = Layer.mergeAll(
+      NodeCrypto.layer,
+      Scheduler.layer,
+      ManagedPolicy.layerTest(),
+      Layer.mock(ThreadLaunchService.ThreadLaunchService)({
+        launch: () =>
+          Ref.update(launches, (count) => count + 1).pipe(
+            Effect.as({ threadId: "thread-missed-slot", resumed: false } as never),
+          ),
+      }),
+      Layer.mock(ManagedProjectFolders.ManagedProjectFolders)({
+        namedProjectsRoot: "/projects",
+        isScratchProject: () => Effect.succeed(false),
+      }),
+      Layer.mock(ThreadManagementService.ThreadManagementService)({}),
+      Layer.mock(SecretRequests.SecretRequests)({}),
+    );
+    const withServer = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
+      effect.pipe(
+        Effect.provide(ScheduledTaskService.layer.pipe(Layer.provide(layerDependencies))),
+      );
+
+    const taskId = yield* withServer(
+      Effect.gen(function* () {
+        const service = yield* ScheduledTaskService.ScheduledTaskService;
+        const { task } = yield* service.upsert(
+          yield* decodeUpsertInput({
+            title: "Morning bookkeeping",
+            prompt: "Update yesterday's notes.",
+            enabled: true,
+            schedule: { type: "fixed_time", timeOfDay: "09:00", weekdays: [3] },
+            projectId: "project-missed-slot",
+            workspaceStrategy: { type: "root" },
+            modelSelection: { instanceId: "codex", model: "gpt-5.4" },
+            runtimeMode: "full-access",
+            interactionMode: "default",
+          }),
+        );
+
+        return task.id;
+      }),
+    );
+
+    // The server is off across the 09:00 slot and comes back at 09:30.
+    yield* TestClock.setTime(DateTime.toEpochMillis(at(9, 30)));
+    const [listed] = yield* withServer(
+      Effect.gen(function* () {
+        const service = yield* ScheduledTaskService.ScheduledTaskService;
+        yield* TestClock.adjust("6 seconds");
+        return (yield* service.list()).tasks;
+      }),
+    );
+
+    expect(listed?.id).toBe(taskId);
+    expect(yield* Ref.get(launches)).toBe(1);
+    expect(listed?.nextRunAt).toBe(DateTime.formatIso(DateTime.toUtc(at(9, 0, 8))));
+    for (const minute of [15, 45]) {
+      yield* TestClock.setTime(DateTime.toEpochMillis(at(9, minute)));
+      yield* withServer(
+        Effect.gen(function* () {
+          yield* ScheduledTaskService.ScheduledTaskService;
+          yield* TestClock.adjust("6 seconds");
+        }),
+      );
+    }
+    expect(yield* Ref.get(launches)).toBe(1);
   }).pipe(Effect.provide(SqlitePersistence.layerMemory)),
 );
 

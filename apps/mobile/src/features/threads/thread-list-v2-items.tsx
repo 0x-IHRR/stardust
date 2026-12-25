@@ -1,3 +1,4 @@
+import { useCanMoveThreadWorkspace } from "./useThreadWorkspace";
 import { useAtomValue } from "@effect/atom-react";
 import * as Dialog from "../../components/ui/Dialog";
 import type { ThreadRowProviderInstance } from "./thread-provider-instance";
@@ -943,6 +944,10 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
     !useEnvironmentScopeDenied(thread.environmentId, AuthOrchestrationOperateScope) &&
     !canOperateThread;
   const canShareWithGuest = useCanShareWithGuest(thread.environmentId);
+  const canMoveWorkspace =
+    useCanMoveThreadWorkspace(thread.environmentId) &&
+    thread.lineage.relationshipToParent !== "subagent" &&
+    thread.archivedAt === null;
   const navigation = useNavigation();
   const handleRegenerateTitle = useCallback(
     () => onRegenerateThreadTitle(thread),
@@ -1127,6 +1132,16 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
       ...(canShareWithGuest
         ? [{ id: "share-guest", title: gt("Share with guest"), image: "person.badge.plus" }]
         : []),
+      ...(canMoveWorkspace
+        ? [
+            {
+              id: "move-workspace",
+              title: gt("Move to project…"),
+              image: "folder",
+              attributes: { disabled: !threadCanArchive(thread.runtime) },
+            } satisfies MenuAction,
+          ]
+        : []),
     ];
     if (snoozedRow) {
       return layoutThreadListV2RowMenuActions(
@@ -1207,6 +1222,7 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
   }, [
     autoSettleMenuItems,
     canShareWithGuest,
+    canMoveWorkspace,
     canUnsettle,
     pinMenuItems,
     props.settlementSupported,
@@ -1262,6 +1278,13 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
           threadId: thread.id,
         });
       }
+      if (nativeEvent.event === "move-workspace" && canMoveWorkspace) {
+        navigation.navigate("ThreadWorkspace", {
+          environmentId: thread.environmentId,
+          threadId: thread.id,
+          mode: "project",
+        });
+      }
       if (nativeEvent.event === "delete") handleDelete();
       if (nativeEvent.event === "snooze:custom") {
         setCustomSnoozeOpen(true);
@@ -1288,6 +1311,7 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
       onNewThreadOnBranch,
       thread,
       navigation,
+      canMoveWorkspace,
       handleArchive,
       handleDelete,
       handleRegenerateTitle,

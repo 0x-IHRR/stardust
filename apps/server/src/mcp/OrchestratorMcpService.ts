@@ -1,3 +1,4 @@
+import { chiefTurn, ChiefRouting, routeToProject } from "../orchestration-v2/chiefRouting.ts";
 import {
   CommandId,
   type RunId,
@@ -122,6 +123,9 @@ import { isSnoozed } from "../orchestration-v2/ThreadSettlementService.ts";
 import { userFacingDispatchErrorMessage } from "../orchestration-v2/UserFacingErrors.ts";
 import * as ProjectService from "../project/ProjectService.ts";
 import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
+import {
+  makeClaudeAccountRotation,
+} from "../provider/claudeAccountRotation.ts";
 import * as UsageLimitSources from "../usage/UsageLimitSources.ts";
 import { quotaAccounts, quotaReadingStale } from "@t3tools/shared/usageLimits";
 import * as ScheduledTaskService from "../scheduledTasks/ScheduledTaskService.ts";
@@ -172,6 +176,7 @@ const THREAD_PULL_REQUEST_PREVIEW_LIMIT = 5;
 const THREAD_READ_RESULT_MAX_BYTES = 30_000;
 
 interface ResolvedTarget {
+  readonly dispatchReason: OrchestrationV2Subagent["dispatchReason"];
   readonly modelSelection: ModelSelection;
   readonly supportedRuntimeModes: ReadonlyArray<RuntimeMode> | undefined;
 }
@@ -198,6 +203,9 @@ export interface OrchestratorMcpServiceShape {
     scope: McpInvocationScope,
     input: OrchestratorMcpDelegateTaskInput,
   ) => Effect.Effect<OrchestratorMcpDelegateTaskResult, OrchestratorMcpFailure>;
+  readonly closeChiefIssue: (
+    scope: McpInvocationScope,
+  ) => Effect.Effect<{ recorded: boolean }, OrchestratorMcpFailure>;
   readonly taskStatus: (
     scope: McpInvocationScope,
     taskId: NodeId,
@@ -1717,10 +1725,13 @@ const make = Effect.gen(function* () {
     );
   };
 
+  const rotateClaudeAccount = makeClaudeAccountRotation();
+
   const resolveTarget = Effect.fn("OrchestratorMcpService.resolveTarget")(function* (input: {
     readonly parent: Pick<OrchestrationV2ThreadProjection, "thread">;
     readonly target: OrchestratorMcpTarget | undefined;
     readonly providers: ReadonlyArray<ServerProvider>;
+    readonly rotateClaude?: boolean;
     /** Receipt replays bypass current settings because they start no work. Dispatch must reuse the checked command ID. */
     readonly skipProjectEnablementFilter?: boolean;
     /** A retry replays its accepted command; refusing it here would lose that replay. */
@@ -1730,11 +1741,70 @@ const make = Effect.gen(function* () {
     const requestedDriver = input.target?.driverKind;
     const orchestrationCapableInstanceIds = yield* loadOrchestrationCapableInstanceIds();
     let instanceId = requestedInstanceId;
+    const inheritedSelection = input.parent.thread.modelSelection;
+    const inheritedDriver = input.providers.find(
+      (provider) => provider.instanceId === inheritedSelection.instanceId,
+    )?.driver;
+    const shouldRotateClaude =
+      input.rotateClaude === true &&
+      requestedInstanceId === undefined &&
+      (requestedDriver ?? inheritedDriver) === "claudeAgent";
+    const requestedModel = input.target?.model;
+    const rotationModel =
+      requestedModel ?? (inheritedDriver === "claudeAgent" ? inheritedSelection.model : undefined);
+    let rotatedModel: string | undefined;
+    let dispatchReason: OrchestrationV2Subagent["dispatchReason"] = input.rotateClaude
+      ? {
+          kind:
+            requestedInstanceId !== undefined
+              ? "explicit-account"
+              : requestedModel !== undefined
+                ? "requested-model"
+                : "default-account",
+        }
+      : undefined;
+    if (shouldRotateClaude) {
+      const accounts: ServerProvider[] = [];
+      for (const provider of input.providers) {
+        if (
+          provider.driver === "claudeAgent" &&
+          provider.enabled &&
+          orchestrationCapableInstanceIds.has(provider.instanceId) &&
+          (yield* threadManagement.isProviderInstanceEnabledForProject({
+            projectId: input.parent.thread.projectId,
+            instanceId: provider.instanceId,
+          }))
+        ) {
+          accounts.push(provider);
+        }
+      }
+      const selection = rotateClaudeAccount({
+        accounts,
+        now: DateTime.toEpochMillis(yield* DateTime.now),
+        canDispatch: (provider) =>
+          providerConstraints(provider, true).length === 0 &&
+          (rotationModel === undefined ||
+            provider.models.length === 0 ||
+            advertisedModel(provider, rotationModel) !== undefined),
+      });
+      if (selection === "unavailable" || selection === "unmanaged") {
+        return yield* failure(
+          "provider_unavailable",
+          "当前项目没有可用于此子任务的 Claude 订阅账号，请检查登录、额度和模型设置。",
+        );
+      }
+      {
+        instanceId = selection.provider.instanceId;
+        rotatedModel = rotationModel;
+        dispatchReason = selection.reason;
+      }
+    }
 
     if (instanceId === undefined && requestedDriver !== undefined) {
       const candidates = input.providers.filter(
         (provider) =>
           provider.driver === requestedDriver &&
+          (!shouldRotateClaude || !provider.auth.endpoint) &&
           orchestrationCapableInstanceIds.has(provider.instanceId),
       );
       if (candidates.length === 0) {
@@ -1800,13 +1870,12 @@ const make = Effect.gen(function* () {
       );
     }
 
-    const inheritedSelection = input.parent.thread.modelSelection;
-    const requestedModel = input.target?.model;
     const antigravityTarget =
       requestedModel === undefined ? undefined : antigravitySuffixedModel(provider, requestedModel);
     const model =
       antigravityTarget?.model ??
       requestedModel ??
+      rotatedModel ??
       (instanceId === inheritedSelection.instanceId
         ? inheritedSelection.model
         : provider.models[0]?.slug);
@@ -1860,6 +1929,7 @@ const make = Effect.gen(function* () {
     return {
       modelSelection: { instanceId, model, ...(options === undefined ? {} : { options }) },
       supportedRuntimeModes: provider.supportedRuntimeModes,
+      dispatchReason,
     };
   });
 
@@ -3028,14 +3098,10 @@ const make = Effect.gen(function* () {
           : readTask(scope, taskId, false, true);
       }
       const { scope, parent } = yield* loadThreadCaller(callerScope, "delegate_task");
-      if (
-        input.target?.projectId !== undefined &&
-        input.target.projectId !== parent.thread.projectId
-      ) {
-        return yield* failure(
-          "invalid_request",
-          "A local task runs in this thread's project. Omit target.projectId, or pass target.environmentId to run it in that environment's project.",
-        );
+      const destination = input.target?.projectId;
+      const crossProject = destination !== undefined && destination !== parent.thread.projectId;
+      if (crossProject && !(yield* ChiefRouting)) {
+        return yield* failure("invalid_request", "Local delegation is restricted to this project.");
       }
       const parentRun =
         ThreadManagementService.latestActiveRun(parent) ??
@@ -3050,6 +3116,47 @@ const make = Effect.gen(function* () {
           "Delegated tasks require an active run owned by this MCP provider session.",
         );
       }
+      let projectTarget;
+      let ceiling = parent.thread.runtimeMode;
+      if (crossProject) {
+        yield* assertLiveCaller(scope, parent);
+        const history = yield* loadThreadRecords(parent.thread.id, ["messages", "runs"], {
+          messageRoles: ["user"],
+        });
+        if (!chiefTurn(history, parentRun)) {
+          return yield* failure(
+            "invalid_request",
+            "Only the chief assistant can delegate to another local project.",
+          );
+        }
+        projectTarget = yield* requireProject(destination);
+        if (projectTarget.archivedAt != null || projectTarget.deletedAt !== null) {
+          return yield* failure(
+            "invalid_request",
+            `Project ${destination} is archived or deleted.`,
+          );
+        }
+        const settings = yield* serverSettings.getSettings.pipe(
+          Effect.mapError(() =>
+            failure("orchestration_error", "Unable to read project permissions."),
+          ),
+        );
+        const limit = resolveProjectSettings(settings, destination, projectTarget).settings
+          .defaultRuntimeMode;
+        if (runtimeModeRank(limit) < runtimeModeRank(ceiling)) ceiling = limit;
+      }
+      const execution =
+        projectTarget === undefined
+          ? parent
+          : {
+              thread: {
+                ...parent.thread,
+                projectId: projectTarget.id,
+                branch: null,
+                worktreePath: null,
+                runtimeMode: ceiling,
+              },
+            };
       const providers = yield* loadProviders;
       const key = yield* requestKey(input.clientRequestId);
       const commandId = stableCommandId({
@@ -3059,35 +3166,36 @@ const make = Effect.gen(function* () {
       });
       const isRetryOfAcceptedDelegation = yield* threadManagement.hasReceipt(commandId);
       const target = yield* resolveTargetRechecking({
-        parent,
+        parent: execution,
         target: input.target,
         providers,
-        cwd: yield* parentWorkspaceCwd(parent),
+        cwd: projectTarget?.workspaceRoot ?? (yield* parentWorkspaceCwd(parent)),
+        rotateClaude: !crossProject && !isRetryOfAcceptedDelegation,
         skipProjectEnablementFilter: isRetryOfAcceptedDelegation,
         skipAgentModeRefusal: isRetryOfAcceptedDelegation,
       });
       const runtimeMode = yield* resolveRuntimeMode(
-        parent.thread.runtimeMode,
+        execution.thread.runtimeMode,
         input.runtimeMode,
         target,
       );
       const interactionMode = yield* resolveInteractionMode(
-        parent.thread.interactionMode,
+        execution.thread.interactionMode,
         input.interactionMode,
       );
       let workspaceStrategy: OrchestrationV2ThreadLaunchWorkspaceStrategy | undefined;
       if (
         input.isolation === "worktree" &&
         !isRetryOfAcceptedDelegation &&
-        (yield* threadLaunch.isNonGitProject(parent.thread.projectId))
+        (yield* threadLaunch.isNonGitProject(execution.thread.projectId))
       ) {
         // A plain project folder has no commit of its own; `HEAD` leaves each repository on its default branch.
         workspaceStrategy = { type: "worktree", baseRef: "HEAD" };
       } else if (input.isolation === "worktree" && !isRetryOfAcceptedDelegation) {
-        const project = yield* requireProject(parent.thread.projectId);
+        const project = yield* requireProject(execution.thread.projectId);
         const base = yield* gitDriver
           .resolveCommit({
-            cwd: parent.thread.worktreePath ?? project.workspaceRoot,
+            cwd: execution.thread.worktreePath ?? project.workspaceRoot,
             revision: "HEAD",
           })
           .pipe(
@@ -3098,7 +3206,7 @@ const make = Effect.gen(function* () {
         // Launch preparation creates the worktree from the project root, so a
         // parent checkout in another repository (such as a Git folder inside
         // Scratch) would hand it a commit it cannot find.
-        if (parent.thread.worktreePath !== null) {
+        if (execution.thread.worktreePath !== null) {
           yield* gitDriver
             .resolveCommit({ cwd: project.workspaceRoot, revision: base.commitSha })
             .pipe(
@@ -3112,7 +3220,7 @@ const make = Effect.gen(function* () {
         }
         // Other repositories in the project can only match a branch name, so name the
         // parent's branch when it still points at the parent's commit.
-        const branch = parent.thread.branch;
+        const branch = execution.thread.branch;
         const branchAtBase =
           branch !== null &&
           (yield* gitDriver
@@ -3138,6 +3246,7 @@ const make = Effect.gen(function* () {
           const result = yield* threadManagement
             .dispatch({
               type: "delegated_task.request",
+              ...(crossProject ? routeToProject(destination) : {}),
               createdBy: "agent",
               creationSource: "mcp",
               commandId,
@@ -3147,6 +3256,9 @@ const make = Effect.gen(function* () {
               task: taskPrompt(input),
               ...(input.title === undefined ? {} : { title: input.title }),
               modelSelection: target.modelSelection,
+              ...(target.dispatchReason === undefined
+                ? {}
+                : { dispatchReason: target.dispatchReason }),
               runtimeMode,
               interactionMode,
               ...(workspaceStrategy === undefined ? {} : { workspaceStrategy }),
@@ -3198,6 +3310,21 @@ const make = Effect.gen(function* () {
             : restore(readTask(scope, taskId, false, true));
         }),
       );
+    }),
+    closeChiefIssue: Effect.fn("OrchestratorMcpService.closeChiefIssue")(function* (callerScope) {
+      const { scope, parent } = yield* loadThreadCaller(callerScope, "chief_close_issue");
+      yield* assertLiveCaller(scope, parent);
+      const run = ThreadManagementService.latestActiveRun(parent);
+      const history = yield* loadThreadRecords(parent.thread.id, ["messages", "runs"], {
+        messageRoles: ["user"],
+      });
+      if (
+        !run ||
+        run.providerInstanceId !== scope.thread.providerInstanceId ||
+        !chiefTurn(history, run)
+      )
+        return yield* failure("invalid_request", "Requires a live chief turn.");
+      return { recorded: yield* threadManagement.closeChiefIssue(parent.thread.id, run.id) };
     }),
     taskStatus: Effect.fn("OrchestratorMcpService.taskStatus")(function* (callerScope, taskId) {
       const scope = yield* requireThreadScope(callerScope, "task_status");

@@ -496,11 +496,5 @@ export function serverCopy(message: string): string {
     return uiText("{path} would fall below its free-space reserve. The operation stopped.", {
       path: reserve[1],
     });
-  const fallback = /^(.+) 额度已用完或触发限流，已自动切到 (.+)$/u.exec(message);
-  if (fallback)
-    return uiText("{provider} reached its quota or rate limit. Switched to {fallback}.", {
-      provider: fallback[1],
-      fallback: fallback[2],
-    });
   return message;
 }

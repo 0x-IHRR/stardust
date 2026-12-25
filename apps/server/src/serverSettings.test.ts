@@ -268,6 +268,50 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("server settings"
     }).pipe(Effect.provide(layerServerSettings())),
   );
 
+  it.effect("loads settings saved with the retired quota switch and keeps its fields only on disk for rollback", () =>
+    Effect.gen(function* () {
+      const config = yield* ServerConfig.ServerConfig;
+      const fs = yield* FileSystem.FileSystem;
+      const service = yield* ServerSettingsModule.ServerSettingsService;
+      yield* fs.writeFileString(
+        config.settingsPath,
+        JSON.stringify({
+          providerFallbackEnabled: true,
+          providerFallbackChains: { codex: ["codex-work"] },
+          providerInstances: {
+            "codex-work": {
+              driver: "codex",
+              displayName: "Work account",
+              enabled: true,
+              billingMode: "metered",
+            },
+          },
+          autoResumeLimitedThreads: true,
+          snoozeLimitedThreads: true,
+        }),
+      );
+
+      const settings = yield* service.getSettings;
+      assert.isFalse(Object.hasOwn(settings, "providerFallbackEnabled"));
+      assert.isFalse(Object.hasOwn(settings, "providerFallbackChains"));
+      assert.deepEqual(settings.providerInstances[ProviderInstanceId.make("codex-work")], {
+        driver: ProviderDriverKind.make("codex"),
+        displayName: "Work account",
+        enabled: true,
+      });
+      assert.isTrue(settings.autoResumeLimitedThreads);
+      assert.isTrue(settings.snoozeLimitedThreads);
+
+      yield* service.updateSettings({ responseStreamingMode: "turn" });
+      const persisted = JSON.parse(yield* fs.readFileString(config.settingsPath));
+      assert.isTrue(persisted.providerFallbackEnabled);
+      assert.deepEqual(persisted.providerFallbackChains, { codex: ["codex-work"] });
+      assert.equal(persisted.providerInstances["codex-work"].billingMode, "metered");
+      assert.isTrue(persisted.autoResumeLimitedThreads);
+      assert.isTrue(persisted.snoozeLimitedThreads);
+    }).pipe(Effect.provide(layerServerSettings())),
+  );
+
   it.effect("keeps an override key a newer server saved when a project setting is edited", () =>
     Effect.gen(function* () {
       const config = yield* ServerConfig.ServerConfig;

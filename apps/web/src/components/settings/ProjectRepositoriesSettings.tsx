@@ -15,7 +15,7 @@ import {
   type ProjectTrackedFolder,
   type WorkspaceFolderState,
 } from "@t3tools/contracts";
-import { FolderIcon, PlusIcon } from "lucide-react";
+import { FolderIcon, PlusIcon } from "~/components/stardust-icons";
 import { msg, T, useGT, useMessages, Var } from "gt-react";
 import { useId, useState } from "react";
 

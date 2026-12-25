@@ -1,5 +1,5 @@
 import { RefreshIcon } from "~/components/ui/refresh-icon";
-import { CheckIcon, CircleArrowUpIcon, DownloadIcon, RotateCwIcon } from "lucide-react";
+import { CheckIcon, CircleArrowUpIcon, DownloadIcon, RotateCwIcon } from "~/components/stardust-icons";
 import type { AnimationEventHandler } from "react";
 
 const DOWNLOAD_PROGRESS_RADIUS = 14;
@@ -81,7 +81,7 @@ function DesktopUpdateDownloadingIcon({ percent }: { readonly percent: number | 
           strokeDashoffset={progressOffset}
           strokeLinecap="round"
           strokeWidth="1.5"
-          className="transition-[stroke-dashoffset] duration-300 ease-out motion-reduce:transition-none"
+          className="transition-[stroke-dashoffset] duration-(--motion-expand) ease-standard motion-reduce:transition-none"
         />
       </svg>
       <DownloadIcon className="size-4" />

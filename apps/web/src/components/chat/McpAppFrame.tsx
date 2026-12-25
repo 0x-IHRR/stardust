@@ -20,7 +20,7 @@ import {
   type McpAppReference,
 } from "@t3tools/shared/mcpApp";
 import { msg, T, useGT, Var } from "gt-react";
-import { Minimize2Icon } from "lucide-react";
+import { Minimize2Icon } from "~/components/stardust-icons";
 import { useEffect, useRef, useState, type FocusEvent, type ToggleEvent } from "react";
 import { flushSync } from "react-dom";
 

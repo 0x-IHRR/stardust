@@ -1,3 +1,4 @@
+import { StarActivity } from "../StarActivity";
 import { PullRequestGlyph } from "../pullRequest/pullRequestIcons";
 import { type ToolActivityIcon } from "@t3tools/contracts";
 import { toolActivityFaviconUrl } from "@t3tools/shared/favicon";
@@ -6,7 +7,6 @@ import { use, useState } from "react";
 import { StardustMark } from "../sidebar/StardustMark";
 import {
   BotIcon,
-  BrainIcon,
   CheckIcon,
   CircleAlertIcon,
   EyeIcon,
@@ -22,7 +22,7 @@ import {
   Code2Icon,
   XIcon,
   ZapIcon,
-} from "lucide-react";
+} from "~/components/stardust-icons";
 import { useAssetUrlState } from "../../assets/assetUrls";
 import { cn } from "~/lib/utils";
 import { TimelineRowCtx } from "./timelineRowContext";
@@ -236,7 +236,7 @@ function WorkEntryIcon({ name, className }: { name: WorkEntryIconName; className
     case "bot":
       return <BotIcon className={className} aria-hidden />;
     case "brain":
-      return <BrainIcon className={className} aria-hidden />;
+      return <StarActivity className={className} />;
     case "browser":
     case "computer":
       return <BrowserAppIcon className={className} />;

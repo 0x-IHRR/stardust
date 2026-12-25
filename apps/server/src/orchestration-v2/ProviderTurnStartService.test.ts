@@ -475,6 +475,7 @@ it.each([
 
 function makeLocalCommandHarness(input: {
   readonly memory?: MemoryState;
+  readonly chiefConversation?: boolean;
   readonly text: string;
   readonly manualContinuation?: boolean;
   readonly nativeResumeUnsupported?: boolean;
@@ -525,6 +526,7 @@ function makeLocalCommandHarness(input: {
     readonly unsentResume?: boolean;
     readonly repeatedResume?: boolean;
     readonly acceptedResume?: boolean;
+    readonly originalPromptDropped?: boolean;
     readonly restartedResume?: boolean;
     readonly nativeForkFrom?: "idle" | "busy";
     readonly sourceBoundary?: "native" | "synthetic";
@@ -590,6 +592,9 @@ function makeLocalCommandHarness(input: {
     nodeId: rootNodeId,
     role: "user",
     text: input.text,
+    ...(input.chiefConversation
+      ? { context: { version: 1, records: [], chiefConversation: true } as const }
+      : {}),
     attachments: [],
     streaming: false,
     createdBy: input.createdBy ?? "user",
@@ -963,6 +968,7 @@ function makeLocalCommandHarness(input: {
           status: "interrupted",
           startedAt: now,
           completedAt: now,
+          ...(input.sideChat.originalPromptDropped ? { promptDropped: true as const } : {}),
         },
       ],
     };
@@ -1196,7 +1202,7 @@ function makeLocalCommandHarness(input: {
           startTurn(ProviderAdapter.resumeTurnInput(input)),
   };
   const open = vi.fn(() =>
-    input.sideChat !== undefined
+    input.sideChat !== undefined || input.chiefConversation !== undefined
       ? Effect.succeed(sideChatSession as never)
       : input.interruptOpen === true
         ? Effect.interrupt
@@ -1232,7 +1238,7 @@ function makeLocalCommandHarness(input: {
       input: RunExecutionService.RunExecutionServiceV2StartRootRunInput,
     ) => Effect.Effect<void, RunExecutionService.RunExecutionServiceV2Error>
   >((runInput) =>
-    input.sideChat !== undefined
+    input.sideChat !== undefined || input.chiefConversation !== undefined
       ? (runInput.resume
           ? runInput.session.resumeTurn!({
               ...runInput,
@@ -1414,7 +1420,7 @@ function makeLocalCommandHarness(input: {
           getRuntimeRecoveryProjection,
           getRun,
           getTurnStartHistory: () =>
-            input.sideChat !== undefined || input.previousTurn !== undefined
+            input.sideChat !== undefined || input.chiefConversation !== undefined || input.previousTurn !== undefined
               ? Effect.succeed([])
               : Effect.fail(
                   new ProjectionStore.ProjectionStoreReadError({
@@ -2380,6 +2386,38 @@ it("finds abandoned turns in a long history reading each record a bounded number
   expect(reads).toBeLessThanOrEqual(4 * records);
 });
 
+effectIt.effect(
+  "scopes the chief brief to the marked conversation without changing the request",
+  () =>
+    Effect.gen(function* () {
+      for (const chiefConversation of [false, true]) {
+        const harness = makeLocalCommandHarness({
+          text: "检查安装说明",
+          chiefConversation,
+        });
+        yield* harness.start;
+        const text = harness.startTurn.mock.calls[0]![0].message.text;
+        expect(text.endsWith("检查安装说明")).toBe(true);
+        expect(text.includes("未获明确批准不得执行")).toBe(chiefConversation);
+        expect(text.includes("任何远端")).toBe(chiefConversation);
+        expect(text.includes("不算批准")).toBe(chiefConversation);
+        expect(text.includes("回读实际结果")).toBe(chiefConversation);
+      }
+    }),
+);
+
+effectIt.effect("does not grant chief context to a forked side chat", () =>
+  Effect.gen(function* () {
+    const harness = makeLocalCommandHarness({
+      text: "检查安装说明",
+      sideChat: { contextRun: "delivered" },
+      chiefConversation: true,
+    });
+    yield* harness.start;
+    expect(harness.startTurn.mock.calls[0]![0].message.text).not.toContain("星尘总管家");
+  }),
+);
+
 effectIt.effect("sends new steering text when restarting a manual continuation", () =>
   Effect.gen(function* () {
     const harness = makeLocalCommandHarness({
@@ -2475,6 +2513,14 @@ effectIt.effect.each([
     context: "",
     unsentResume: true,
     acceptedResume: true,
+    originalPromptDropped: true,
+  },
+  {
+    contextRun: "delivered",
+    runtimeMode: "full-access",
+    context: "",
+    unsentResume: true,
+    acceptedResume: true,
     restartedResume: true,
   },
   {
@@ -2518,7 +2564,9 @@ effectIt.effect.each([
       );
       const resendsOriginal =
         "unsentResume" in sideChat &&
-        (!("acceptedResume" in sideChat) || "restartedResume" in sideChat);
+        (!("acceptedResume" in sideChat) ||
+          "originalPromptDropped" in sideChat ||
+          "restartedResume" in sideChat);
       const texts = harness.startTurn.mock.calls.map(([turn]) => turn.message.text);
       expect(texts).toHaveLength(1);
       if (resendsOriginal || context === "") {
@@ -3611,5 +3659,19 @@ effectIt.effect("rejects citation expansion before opening a provider session", 
       },
     ]);
     expect(harness.projection().messages[0]?.text).toBe(text);
+  }),
+);
+
+effectIt.effect("repeats the chief confirmation rule on manual continuation", () =>
+  Effect.gen(function* () {
+    const harness = makeLocalCommandHarness({
+      text: "",
+      chiefConversation: true,
+      manualContinuation: true,
+      nativeResumeUnsupported: true,
+      sideChat: { contextRun: "delivered" },
+    });
+    yield* harness.start;
+    expect(harness.startTurn.mock.calls[0]?.[0].message.text).toContain("任何远端");
   }),
 );

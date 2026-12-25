@@ -116,3 +116,24 @@ describe("limitRecoveryCommand arming", () => {
     assert.isNull(limitRecoveryCommand(thread, true, nowMs));
   });
 });
+
+it("arms an eligible scheduled run and reuses its receipt after restart", () => {
+  const thread = { ...failedThread(HOUR_MS, -HOUR_MS), scheduledRecovery: true };
+  const arm = limitRecoveryCommand(thread, false, nowMs);
+  if (arm?.type !== "thread.metadata.update" || !arm.limitRecovery) throw new Error("expected arm");
+  const saved = {
+    ...thread,
+    limitRecovery: { ...arm.limitRecovery, autoResume: true, snooze: false },
+  };
+  assert.isNull(limitRecoveryCommand(saved, false, nowMs - 1));
+  const due = limitRecoveryCommand(saved, false, nowMs + HOUR_MS);
+  assert.equal(due?.type, "message.dispatch");
+  assert.deepEqual(limitRecoveryCommand(saved, false, nowMs + 2 * HOUR_MS), due);
+  assert.isNull(
+    limitRecoveryCommand(
+      { ...saved, limitRecovery: { ...saved.limitRecovery, autoResume: false } },
+      true,
+      nowMs + HOUR_MS,
+    ),
+  );
+});

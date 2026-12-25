@@ -3,23 +3,25 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import { HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http";
 import { AuthOrchestrationReadScope } from "@t3tools/contracts";
-import * as ServerConfig from "../config.ts";
+import { isIPv4 } from "node:net";
 import { assetFileResponse, authenticateRawRouteWithScope, isLoopbackHostname } from "../http.ts";
 import * as ArtifactWall from "./ArtifactWall.ts";
 import { artifactVideoMimeType } from "./collection.ts";
 
 const localRequest = Effect.gen(function* () {
-  const config = yield* ServerConfig.ServerConfig;
   const request = yield* HttpServerRequest.HttpServerRequest;
   const url = HttpServerRequest.toURL(request);
   return (
-    isLoopbackHostname(config.host ?? "127.0.0.1") &&
+    Option.exists(request.peerAddress, (peer) => {
+      const ip = peer.replace(/^::ffff:/i, "");
+      return peer === "::1" || (isIPv4(ip) && ip.startsWith("127."));
+    }) &&
     Boolean(request.headers.host) &&
     Option.isSome(url) &&
     isLoopbackHostname(url.value.hostname) &&
-    !request.headers["x-forwarded-for"] &&
-    !request.headers["x-forwarded-host"] &&
-    !request.headers.forwarded
+    !Object.keys(request.headers).some(
+      (key) => key === "forwarded" || key.startsWith("x-forwarded-"),
+    )
   );
 });
 export const routes = Layer.mergeAll(

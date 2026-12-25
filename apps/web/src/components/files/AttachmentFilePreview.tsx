@@ -22,7 +22,7 @@ import {
   CopyIcon,
   EyeIcon,
   Table2Icon,
-} from "lucide-react";
+} from "~/components/stardust-icons";
 import { msg, T, useGT, useMessages, Var } from "gt-react";
 import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import { m, type MessageResolver } from "~/i18n/messages";

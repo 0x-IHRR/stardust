@@ -11,6 +11,8 @@ export function buildSpotlightGroups(input: {
   query: string;
   projectItems: readonly CommandPaletteActionItem[];
   threadItems: readonly CommandPaletteActionItem[];
+  /** Bots by name and role; listed above projects when the query matches. */
+  botItems?: readonly CommandPaletteActionItem[];
 }): CommandPaletteGroup[] {
   const query = normalizeSearchText(input.query);
   if (!query) {
@@ -134,6 +136,12 @@ export function buildSpotlightGroups(input: {
     });
   }
   const groups: CommandPaletteGroup[] = [];
+  const bots = (input.botItems ?? []).filter((item) =>
+    query
+      .split(" ")
+      .every((token) => normalizeSearchText(item.searchTerms.join(" ")).includes(token)),
+  );
+  if (bots.length) groups.push({ value: "bots", label: uiText("Bots"), items: bots });
   if (input.projectItems.length)
     groups.push({ value: "projects-top", label: uiText("Projects"), items: input.projectItems });
   if (items.length)

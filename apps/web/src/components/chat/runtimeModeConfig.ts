@@ -10,16 +10,16 @@ import type {
 import { msg } from "gt-react";
 import { m, type MessageResolver } from "~/i18n/messages";
 import {
-  type LucideIcon,
+  type IconComponent,
   LockIcon,
   PenLineIcon,
   ShieldCheckIcon,
   ShieldOffIcon,
-} from "lucide-react";
+} from "~/components/stardust-icons";
 
 import type { ComponentType, SVGProps } from "react";
 
-export type RuntimeModeIconComponent = LucideIcon | ComponentType<SVGProps<SVGSVGElement>>;
+export type RuntimeModeIconComponent = IconComponent | ComponentType<SVGProps<SVGSVGElement>>;
 
 export const runtimeModeConfig: Record<
   RuntimeMode,

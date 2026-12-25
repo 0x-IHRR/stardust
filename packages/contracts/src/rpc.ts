@@ -4,6 +4,11 @@ import {
   SidebarCategorySuggestionError,
 } from "./sidebarCategories.ts";
 import {
+  TurnIntentClassificationError,
+  TurnIntentClassificationInput,
+  TurnIntentClassificationOutput,
+} from "./turnIntent.ts";
+import {
   StorageActionInput,
   StorageInspection,
   StorageInspectInput,
@@ -65,7 +70,13 @@ import * as Schema from "effect/Schema";
 import * as Rpc from "effect/rpc/Rpc";
 import * as RpcGroup from "effect/rpc/RpcGroup";
 import * as RpcMiddleware from "effect/rpc/RpcMiddleware";
-import { IsoDateTime, NonNegativeInt, TrimmedNonEmptyString } from "./baseSchemas.ts";
+import {
+  IsoDateTime,
+  NonNegativeInt,
+  ProjectId,
+  ThreadId,
+  TrimmedNonEmptyString,
+} from "./baseSchemas.ts";
 import { SecretSourceCheckResult } from "./settingsSecretValue.ts";
 import { SecretReference } from "./secretReference.ts";
 import {
@@ -481,6 +492,23 @@ import {
   ScheduledTaskUpsertInput,
   ScheduledTaskMutationResult,
 } from "./scheduledTask.ts";
+import {
+  ORG_WS_METHODS,
+  OrgAck,
+  OrgAnswerDecisionInput,
+  OrgCancelWorkItemInput,
+  OrgConvertWorkItemInput,
+  OrgAssignment,
+  OrgDispatchInput,
+  OrgDispatchResult,
+  OrgError,
+  OrgImportLegacyBotsInput,
+  OrgRevokeDutyInput,
+  OrgSetDutyActiveInput,
+  OrgSnapshot,
+  OrgDeleteBotInput,
+  OrgUpsertBotInput,
+} from "./organization.ts";
 import { SecretRequestAnswerInput, SecretRequestError } from "./secretRequest.ts";
 import { AgentFeedbackAnswerInput, AgentFeedbackRequestError } from "./agentFeedback.ts";
 import {
@@ -522,6 +550,7 @@ export const WS_METHODS = {
   projectsEnsureScratch: "projects.ensureScratch",
   projectsCreateNew: "projects.createNew",
   projectsCreateFromThread: "projects.createFromThread",
+  threadsMoveWorkspace: "threads.moveWorkspace",
 
   shellOpenInEditor: "shell.openInEditor",
 
@@ -663,6 +692,7 @@ export const WS_METHODS = {
   serverRetryResourceTelemetry: "server.retryResourceTelemetry",
   serverCheckOtlpEndpoint: "server.checkOtlpEndpoint",
   serverSuggestSidebarCategories: "server.suggestSidebarCategories",
+  serverClassifyTurnIntent: "server.classifyTurnIntent",
   serverListTextGeneratorModels: "server.listTextGeneratorModels",
   serverPrepareTriage: "server.prepareTriage",
   serverSignalProcess: "server.signalProcess",
@@ -1245,6 +1275,12 @@ const WsServerSuggestSidebarCategoriesRpc = Rpc.make(WS_METHODS.serverSuggestSid
   error: Schema.Union([SidebarCategorySuggestionError, EnvironmentAuthorizationError]),
 });
 
+const WsServerClassifyTurnIntentRpc = Rpc.make(WS_METHODS.serverClassifyTurnIntent, {
+  payload: TurnIntentClassificationInput,
+  success: TurnIntentClassificationOutput,
+  error: Schema.Union([TurnIntentClassificationError, EnvironmentAuthorizationError]),
+});
+
 const WsServerListTextGeneratorModelsRpc = Rpc.make(WS_METHODS.serverListTextGeneratorModels, {
   payload: ListTextGeneratorModelsInput,
   success: ListTextGeneratorModelsResult,
@@ -1766,6 +1802,23 @@ const WsProjectsCreateNewRpc = Rpc.make(WS_METHODS.projectsCreateNew, {
 const WsProjectsCreateFromThreadRpc = Rpc.make(WS_METHODS.projectsCreateFromThread, {
   payload: ProjectCreateFromThreadInput,
   success: ProjectCreateFromThreadResult,
+  error: Schema.Union([OrchestrationDispatchCommandError, EnvironmentAuthorizationError]),
+});
+
+export const ThreadWorkspaceDestination = Schema.Union([
+  Schema.Struct({ type: Schema.Literal("project"), projectId: ProjectId }),
+  Schema.Struct({ type: Schema.Literal("scratch") }),
+  Schema.Struct({ type: Schema.Literal("directory"), path: TrimmedNonEmptyString }),
+  Schema.Struct({ type: Schema.Literal("project-directory"), path: TrimmedNonEmptyString }),
+]);
+export type ThreadWorkspaceDestination = typeof ThreadWorkspaceDestination.Type;
+
+const WsThreadsMoveWorkspaceRpc = Rpc.make(WS_METHODS.threadsMoveWorkspace, {
+  payload: Schema.Struct({
+    threadId: ThreadId,
+    target: ThreadWorkspaceDestination,
+  }),
+  success: Schema.Struct({ projectId: ProjectId, cwd: TrimmedNonEmptyString }),
   error: Schema.Union([OrchestrationDispatchCommandError, EnvironmentAuthorizationError]),
 });
 
@@ -2469,6 +2522,80 @@ const WsWorkflowsDeleteDefinitionRpc = Rpc.make(WS_METHODS.workflowsDeleteDefini
   error: EnvironmentAuthorizationError,
 });
 
+const OrgRpcError = Schema.Union([OrgError, EnvironmentAuthorizationError]);
+
+const WsOrgGetSnapshotRpc = Rpc.make(ORG_WS_METHODS.getSnapshot, {
+  payload: Schema.Struct({}),
+  success: OrgSnapshot,
+  error: OrgRpcError,
+});
+
+const WsOrgSubscribeRpc = Rpc.make(ORG_WS_METHODS.subscribe, {
+  payload: Schema.Struct({}),
+  success: OrgSnapshot,
+  error: OrgRpcError,
+  stream: true,
+});
+
+const WsOrgPreviewAssignmentRpc = Rpc.make(ORG_WS_METHODS.previewAssignment, {
+  payload: OrgDispatchInput,
+  success: OrgAssignment,
+  error: OrgRpcError,
+});
+
+const WsOrgDispatchRpc = Rpc.make(ORG_WS_METHODS.dispatch, {
+  payload: OrgDispatchInput,
+  success: OrgDispatchResult,
+  error: OrgRpcError,
+});
+
+const WsOrgAnswerDecisionRpc = Rpc.make(ORG_WS_METHODS.answerDecision, {
+  payload: OrgAnswerDecisionInput,
+  success: OrgAck,
+  error: OrgRpcError,
+});
+
+const WsOrgDeleteBotRpc = Rpc.make(ORG_WS_METHODS.deleteBot, {
+  payload: OrgDeleteBotInput,
+  success: OrgAck,
+  error: OrgRpcError,
+});
+const WsOrgUpsertBotRpc = Rpc.make(ORG_WS_METHODS.upsertBot, {
+  payload: OrgUpsertBotInput,
+  success: OrgAck,
+  error: OrgRpcError,
+});
+
+const WsOrgSetDutyActiveRpc = Rpc.make(ORG_WS_METHODS.setDutyActive, {
+  payload: OrgSetDutyActiveInput,
+  success: OrgAck,
+  error: OrgRpcError,
+});
+
+const WsOrgRevokeDutyRpc = Rpc.make(ORG_WS_METHODS.revokeDuty, {
+  payload: OrgRevokeDutyInput,
+  success: OrgAck,
+  error: OrgRpcError,
+});
+
+const WsOrgConvertWorkItemRpc = Rpc.make(ORG_WS_METHODS.convertWorkItem, {
+  payload: OrgConvertWorkItemInput,
+  success: OrgAck,
+  error: OrgRpcError,
+});
+
+const WsOrgCancelWorkItemRpc = Rpc.make(ORG_WS_METHODS.cancelWorkItem, {
+  payload: OrgCancelWorkItemInput,
+  success: OrgAck,
+  error: OrgRpcError,
+});
+
+const WsOrgImportLegacyBotsRpc = Rpc.make(ORG_WS_METHODS.importLegacyBots, {
+  payload: OrgImportLegacyBotsInput,
+  success: OrgAck,
+  error: OrgRpcError,
+});
+
 const WsScheduledTasksSubscribeRpc = Rpc.make(WS_METHODS.scheduledTasksSubscribe, {
   payload: ScheduledTaskListInput,
   success: ScheduledTaskListResult,
@@ -2646,6 +2773,7 @@ export const WsRpcGroup = RpcGroup.make(
   WsServerRetryResourceTelemetryRpc,
   WsServerCheckOtlpEndpointRpc,
   WsServerSuggestSidebarCategoriesRpc,
+  WsServerClassifyTurnIntentRpc,
   WsServerListTextGeneratorModelsRpc,
   WsServerPrepareTriageRpc,
   WsServerGetUsageSummaryRpc,
@@ -2661,6 +2789,18 @@ export const WsRpcGroup = RpcGroup.make(
   WsWorkflowsGetDefinitionRpc,
   WsWorkflowsSaveDefinitionRpc,
   WsWorkflowsDeleteDefinitionRpc,
+  WsOrgGetSnapshotRpc,
+  WsOrgSubscribeRpc,
+  WsOrgPreviewAssignmentRpc,
+  WsOrgDispatchRpc,
+  WsOrgAnswerDecisionRpc,
+  WsOrgDeleteBotRpc,
+  WsOrgUpsertBotRpc,
+  WsOrgSetDutyActiveRpc,
+  WsOrgRevokeDutyRpc,
+  WsOrgConvertWorkItemRpc,
+  WsOrgCancelWorkItemRpc,
+  WsOrgImportLegacyBotsRpc,
   WsScheduledTasksSubscribeRpc,
   WsScheduledTasksUpsertRpc,
   WsScheduledTasksSetEnabledRpc,
@@ -2730,6 +2870,7 @@ export const WsRpcGroup = RpcGroup.make(
   WsProjectsEnsureScratchRpc,
   WsProjectsCreateNewRpc,
   WsProjectsCreateFromThreadRpc,
+  WsThreadsMoveWorkspaceRpc,
   WsProjectsWriteFileRpc,
   WsProjectsMutateRpc,
   WsShellOpenInEditorRpc,

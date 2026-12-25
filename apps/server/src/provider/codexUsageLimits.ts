@@ -32,6 +32,8 @@ export interface CodexResetCreditsSummary {
   readonly availableCount: number;
   readonly credits?: ReadonlyArray<{
     readonly status: string;
+    readonly id?: string;
+    readonly resetType?: string;
     readonly expiresAt?: number | null;
   }> | null;
 }
@@ -99,6 +101,7 @@ function codexRateLimitsToWindows(
 
 function codexResetCreditsToContract(
   summary: CodexResetCreditsSummary | null | undefined,
+  windows: ReadonlyArray<ServerProviderUsageWindow>,
 ): ServerProviderResetCredits | undefined {
   if (!summary) return undefined;
   const expiries = (summary.credits ?? [])
@@ -109,6 +112,25 @@ function codexResetCreditsToContract(
     expiries.length > 0 ? isoFromEpochSeconds(Math.min(...expiries)) : undefined;
   return {
     availableCount: Math.max(0, summary.availableCount),
+    reminderCards:
+      summary.availableCount > 0
+        ? (summary.credits ?? []).flatMap((credit) => {
+            const expiresAt = isoFromEpochSeconds(credit.expiresAt);
+            if (credit.status !== "available" || !credit.id?.trim() || !expiresAt) return [];
+            return [
+              {
+                id: credit.id,
+                expiresAt,
+                windowIds:
+                  credit.resetType === "codexRateLimits"
+                    ? windows
+                        .filter((window) => window.id !== "individual")
+                        .map((window) => window.id)
+                    : [],
+              },
+            ];
+          })
+        : [],
     ...(nextExpiresAt ? { nextExpiresAt } : {}),
   };
 }
@@ -122,8 +144,8 @@ export function codexRateLimitsToLimits(input: {
   readonly resetCredits?: CodexResetCreditsSummary | null | undefined;
   readonly checkedAt: string;
 }): ServerProviderUsageLimits {
-  const resetCredits = codexResetCreditsToContract(input.resetCredits);
   const windows = codexRateLimitsToWindows(input.rateLimitsByLimitId?.codex ?? input.snapshot);
+  const resetCredits = codexResetCreditsToContract(input.resetCredits, windows);
   return {
     ...makeUsageLimits({
       checkedAt: input.checkedAt,

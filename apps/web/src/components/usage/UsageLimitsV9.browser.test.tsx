@@ -5,7 +5,7 @@ import {
   type ServerProvider,
 } from "@t3tools/contracts";
 import { expect, it, vi } from "vite-plus/test";
-import { userEvent } from "vite-plus/test/browser";
+import { page, userEvent } from "vite-plus/test/browser";
 import { render } from "../../../test/render";
 import { testUiLocale } from "../../../test/uiLocale";
 import { applyThemePalette } from "~/themePalette";
@@ -131,7 +131,7 @@ function fixturePresentations() {
       ...base,
       instanceId: ProviderInstanceId.make("claude3"),
       driver: ProviderDriverKind.make("claudeAgent"),
-      displayName: "Claude 小号 3",
+      displayName: "Claude 示例乙",
       auth: { status: "authenticated", label: "Claude Pro", email: "c@example.invalid" },
       usageLimits: {
         checkedAt: base.checkedAt,
@@ -232,6 +232,31 @@ it("renders V11 sorted cards, health hero chip flash, V13 pace meters, tray live
     chip.getAttribute("data-jump-card"),
   );
   expect(chipOrder).toEqual(cardOrder);
+
+  const jump = screen.container.querySelector<HTMLButtonElement>('[data-lv9="account-jump"]')!;
+  expect(screen.container.querySelector('[data-lv9="next-reset"]')!.textContent).toContain(
+    "下次重置",
+  );
+  expect(screen.container.querySelectorAll("[data-usage-compass] ellipse")).toHaveLength(3);
+  expect(screen.container.querySelector("[data-usage-compass] [data-usage-star]")).not.toBeNull();
+  if (import.meta.env.VITE_STARDUST_FIX_SHOTS) {
+    await page.viewport(1160, 810);
+    await page.screenshot({
+      path: `${import.meta.env.VITE_STARDUST_FIX_SHOTS}/usage-limits-component.png`,
+      animations: "disabled",
+    });
+  }
+  await userEvent.click(jump);
+  await vi.waitFor(() =>
+    expect(document.querySelectorAll("[data-usage-jump-to]")).toHaveLength(cardOrder.length),
+  );
+  await userEvent.click(
+    document.querySelector<HTMLButtonElement>('[data-usage-jump-to="antigravity"]')!,
+  );
+  expect(
+    screen.container.querySelector("[data-usage-limit-grid]")?.getAttribute("data-highlighted"),
+  ).toBe("antigravity");
+  expect(mock.calls).toHaveLength(0);
 
   // 2. Hero risk chip highlights & flashes target card on click.
   const codexChip = screen.container.querySelector<HTMLButtonElement>('[data-jump-card="codex"]')!;

@@ -1,5 +1,6 @@
 import type {
   ProviderConsumeResetCreditInput,
+  ServerProvider,
   ServerProviderResetCredits,
   ServerProviderUsageLimits,
   ServerProviderUsageWindow,
@@ -83,6 +84,10 @@ export function limitsNotice(
 export function collectLimitNotices(
   presentations: LimitPresentations,
   resolve: MFunctionType = mFallback,
+  options: {
+    readonly codexCards?: boolean;
+    readonly showProviderNotice?: (provider: ServerProvider) => boolean;
+  } = {},
 ): readonly string[] {
   const label = (environmentLabel: string, subject: string) =>
     presentations.size > 1 ? `${environmentLabel} · ${subject}` : subject;
@@ -92,6 +97,13 @@ export function collectLimitNotices(
   for (const presentation of presentations.values()) {
     const environmentLabel = presentation.entry.target.label;
     for (const provider of providersWithLimits(presentation.serverConfig?.providers ?? [])) {
+      if (options.showProviderNotice?.(provider) === false) continue;
+      if (
+        options.codexCards &&
+        provider.driver === "codex" &&
+        !provider.usageLimits?.windows.length
+      )
+        continue;
       const limits = provider.usageLimits;
       // A bare unsupported means the account has no limits; an external usage link shows its message.
       if (

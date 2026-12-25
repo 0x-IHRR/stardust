@@ -19,6 +19,7 @@ const stalled: EventLoopMonitor.EventLoopReadings = {
   rssBytes: 1536 * 1024 * 1024,
   heapUsedBytes: 512 * 1024 * 1024,
   elapsedMs: 30_000,
+  sampledAtUnixMs: 1_000_000,
   loadAverage: 219.43,
   cpuCount: 18,
 };
@@ -32,5 +33,22 @@ describe("EventLoopMonitor", () => {
     };
     assert.isUndefined(EventLoopMonitor.stallMs(asleep));
     assert.strictEqual(EventLoopMonitor.stallMs({ ...asleep, activeMs: 600_000 }), 599_000);
+  });
+
+  it("excludes macOS sleep even when libuv counts it as active time", () => {
+    const resumed = {
+      ...stalled,
+      delayMaxNs: ms(543_850),
+      activeMs: 543_850,
+      elapsedMs: 545_000,
+    };
+    const sleep = { startedAtMs: 456_000, endedAtMs: 1_000_000 };
+    assert.isUndefined(EventLoopMonitor.stallMs(resumed, sleep));
+    assert.strictEqual(EventLoopMonitor.stallMs(resumed), 542_850);
+    assert.strictEqual(
+      EventLoopMonitor.stallMs(resumed, { startedAtMs: 0, endedAtMs: 454_999 }),
+      542_850,
+    );
+    assert.strictEqual(EventLoopMonitor.stallMs(resumed, { ...sleep, endedAtMs: 995_000 }), 3_850);
   });
 });

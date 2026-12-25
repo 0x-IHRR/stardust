@@ -502,6 +502,14 @@ it.effect("does not duplicate delivery and yields to newer user work or opt-out"
       Effect.provide(layerEnabled),
     );
     assert.lengthOf(commands, 1);
+    const ordinary = projection;
+    const orphan = ThreadId.make("org-18a90c63-b51a-43c4-be0e-a94c33de03d6");
+    projection = { ...ordinary, messages: [], thread: { ...ordinary.thread, id: orphan } };
+    yield* continueRestartedRun({ threadId: orphan, sourceRunId: runId }).pipe(
+      Effect.provide(layerEnabled),
+    );
+    assert.lengthOf(commands, 1, "no automatic dispatch without the owning ledger");
+    projection = ordinary;
     assert.match(String(commands[0]!.commandId), /run:restart$/);
     if (commands[0]!.type === "message.dispatch")
       assert.equal(commands[0]!.restartContinuationOfRunId, runId);

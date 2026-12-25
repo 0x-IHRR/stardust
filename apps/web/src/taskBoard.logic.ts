@@ -90,6 +90,20 @@ export function matchBoardTask(
     null
   );
 }
+export function boardDisposition(task: BoardTask, nowMs: number) {
+  if (task.state !== "user" && task.state !== "blocked") return "other";
+  const since = Date.parse(task.state_since ?? "");
+  if (task.snoozed || nowMs - since > 7 * 86400000) return "later";
+  if (
+    task.state === "blocked" &&
+    !task.judge?.trim() &&
+    task.kind !== "unlock" &&
+    !task.steps?.some((step) => step.id === task.current_id && step.who === "user")
+  )
+    return "failure";
+  return "action";
+}
+
 export function canPresentBoardTask(
   task: BoardTask,
   now: Date,
@@ -101,9 +115,8 @@ export function canPresentBoardTask(
     !busy &&
     now.getHours() >= 9 &&
     now.getHours() < 23 &&
-    !task.snoozed &&
     !task.stale &&
-    (task.state === "user" || task.state === "blocked") &&
+    boardDisposition(task, now.getTime()) === "action" &&
     seen[task.notify_key] === undefined &&
     (last[task.folder] === undefined || now.getTime() - last[task.folder]! >= 4 * 3600000)
   );

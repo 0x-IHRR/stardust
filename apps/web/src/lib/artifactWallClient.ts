@@ -111,3 +111,27 @@ export async function fileFromArtifact(
     throw new ArtifactWallError({ message: uiText("Couldn’t read the file. Try again.") });
   }
 }
+
+export interface McpServerSummary {
+  readonly name: string;
+  readonly agent: "codex" | "claude" | "stardust";
+  readonly transport: "stdio" | "http";
+  readonly target: string;
+  readonly enabled: boolean;
+}
+/** The MCP servers this machine's agents are configured with (the 技能 page's 工具连接 tab). */
+export async function loadMcpServers(
+  environmentId: EnvironmentId,
+  signal?: AbortSignal,
+): Promise<McpServerSummary[]> {
+  const origin = artifactWallOrigin(environmentId);
+  if (!origin) throw new ArtifactWallError({ message: uiText("Couldn’t read tool connections.") });
+  const response = await wallFetch(new URL("/api/mcp-servers", origin), {
+    ...(await listRequestInit(environmentId)),
+    ...(signal ? { signal } : {}),
+  });
+  if (!response.ok)
+    throw new ArtifactWallError({ message: uiText("Couldn’t read tool connections.") });
+  const body = (await response.json()) as { servers?: unknown };
+  return Array.isArray(body.servers) ? (body.servers as McpServerSummary[]) : [];
+}

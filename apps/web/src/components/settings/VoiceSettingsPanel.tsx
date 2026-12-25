@@ -56,7 +56,7 @@ import {
   Trash2Icon,
   UnlinkIcon,
   XIcon,
-} from "lucide-react";
+} from "~/components/stardust-icons";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { msg, T, useGT, useLocale, useMessages, Var } from "gt-react";
 
@@ -322,7 +322,7 @@ function ModelCard(props: ModelCardProps) {
                 className="h-1 overflow-hidden rounded-full bg-muted"
               >
                 <div
-                  className="h-full bg-primary transition-[width] duration-200"
+                  className="h-full bg-primary transition-[width] duration-(--motion-enter)"
                   style={{ width: `${progress}%` }}
                 />
               </div>

@@ -25,6 +25,37 @@
   }
 }
 
+html:active-view-transition-type(subtask-conversation) [data-subtask-transition-column] {
+  view-transition-name: subtask-conversation;
+}
+
+html:active-view-transition-type(subtask-conversation)::view-transition-old(root) {
+  display: none;
+}
+
+html:active-view-transition-type(subtask-conversation)::view-transition-new(root),
+html:active-view-transition-type(
+    subtask-conversation
+  )::view-transition-group(subtask-conversation) {
+  animation: none;
+}
+
+html:active-view-transition-type(subtask-conversation)::view-transition-old(subtask-conversation),
+html:active-view-transition-type(subtask-conversation)::view-transition-new(subtask-conversation) {
+  animation-duration: var(--motion-enter);
+  animation-timing-function: var(--motion-ease-standard);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html:active-view-transition-type(subtask-conversation)::view-transition-old(subtask-conversation),
+  html:active-view-transition-type(
+      subtask-conversation
+    )::view-transition-new(subtask-conversation) {
+    animation-duration: 0ms;
+    animation-timing-function: linear;
+  }
+}
+
 /* On mobile, morph the expanded hero composer into the compact docked
    composer while it moves; the rest of the app remains visually stationary. */
 html[data-mobile-composer-route-transition="true"]::view-transition-old(root),
@@ -34,7 +65,7 @@ html[data-mobile-composer-route-transition="true"]::view-transition-new(root) {
 
 html[data-mobile-composer-route-transition="true"]::view-transition-group(t3-mobile-composer) {
   animation-duration: var(--mobile-composer-transition-duration);
-  animation-timing-function: cubic-bezier(0.4, 0, 0.2, 1);
+  animation-timing-function: var(--motion-ease-standard);
 }
 
 html[data-mobile-composer-route-transition="true"]::view-transition-image-pair(t3-mobile-composer) {
@@ -82,7 +113,7 @@ html[data-mobile-composer-route-transition="true"]::view-transition-group(t3-mob
 
 html[data-mobile-composer-route-transition="true"]::view-transition-old(t3-mobile-draft-headline) {
   animation: t3-mobile-draft-headline-exit var(--mobile-composer-transition-duration)
-    cubic-bezier(0.4, 0, 1, 1) both;
+    var(--motion-ease-exit) both;
   mix-blend-mode: normal;
 }
 
@@ -116,13 +147,34 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(t3-mobil
   --motion-ease-standard: cubic-bezier(0.32, 0.72, 0, 1);
   --motion-ease-exit: cubic-bezier(0.4, 0, 0.85, 0.6);
   --motion-ease-pop: cubic-bezier(0.22, 1.16, 0.36, 1);
-  --motion-press: 80ms;
+  --motion-press: 60ms;
   --motion-hover: 120ms;
-  --motion-swap: 160ms;
-  --motion-exit: 180ms;
-  --motion-enter: 220ms;
-  --motion-expand: 240ms;
-  --motion-pop: 240ms;
+  --motion-swap: 120ms;
+  --motion-exit: 135ms;
+  --motion-enter: 165ms;
+  --motion-expand: 180ms;
+  --motion-pop: 180ms;
+  /*
+   * The only three shadows. Each is 2–4 low-opacity layers with a large blur, no negative
+   * spread and no single layer above 12%; dark uses the same structure at three times the
+   * opacity. Every older shadow variable is an alias of one of these.
+   *   1 rest      rows, chips and small blocks inside a card
+   *   2 raised    sidebar and right cards, the composer, the quota capsule
+   *   3 floating  popovers, menus, the model picker, dialogs
+   * --elevation-inner is the 0.5px inner ring that replaces a 1px solid border on floating
+   * surfaces.
+   */
+  --elevation-1:
+    0 0 0 0.5px rgb(30 40 80 / 6%), 0 1px 2px rgb(30 40 80 / 4%), 0 2px 8px rgb(30 40 80 / 4%);
+  --elevation-2:
+    0 0 0 0.5px rgb(30 40 80 / 6%), 0 1px 2px rgb(30 40 80 / 4%), 0 6px 16px rgb(30 40 80 / 6%),
+    0 18px 40px rgb(30 40 80 / 5%);
+  --elevation-3:
+    0 0 0 0.5px rgb(30 40 80 / 7%), 0 2px 4px rgb(30 40 80 / 4%), 0 12px 28px rgb(30 40 80 / 8%),
+    0 28px 64px rgb(30 40 80 / 10%);
+  --elevation-inner: inset 0 0 0 0.5px rgb(255 255 255 / 55%);
+  /* One corner for every floating card (the quota card's). */
+  --radius-popup: 18px;
   --appearance-contrast-base: 100%;
   --appearance-contrast-boost: 0%;
   --appearance-contrast-border-boost: 0%;
@@ -166,6 +218,15 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(t3-mobil
   --workspace-titlebar-control-gap: 0.75rem;
   --workspace-titlebar-scroll-fade-height: 1.5rem;
   --chat-content-max-width: 46rem;
+  /* Reading typography: one place to tune chat prose. Sizes are rem, so the interface font
+     size setting still scales them. */
+  --chat-prose-size: 1rem;
+  --chat-prose-leading: 1.7;
+  --chat-prose-opacity: 100%;
+  --chat-prose-block-gap: 0.75rem;
+  --chat-user-size: 1rem;
+  --chat-user-leading: 1.65;
+  --chat-composer-size: 1rem;
   --html-preview-max-width: var(--chat-content-max-width);
   --thread-details-panel-width: 17.5rem;
   /* The prompt on phones: iOS zooms into any input under 16px on focus. */
@@ -188,6 +249,18 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(t3-mobil
     --glass-blur: 16px;
     --glass-saturation: 1.08;
   }
+}
+
+html.dark {
+  --elevation-1:
+    0 0 0 0.5px rgb(255 255 255 / 10%), 0 1px 2px rgb(0 0 0 / 12%), 0 2px 8px rgb(0 0 0 / 12%);
+  --elevation-2:
+    0 0 0 0.5px rgb(255 255 255 / 10%), 0 1px 2px rgb(0 0 0 / 12%), 0 6px 16px rgb(0 0 0 / 18%),
+    0 18px 40px rgb(0 0 0 / 15%);
+  --elevation-3:
+    0 0 0 0.5px rgb(255 255 255 / 12%), 0 2px 4px rgb(0 0 0 / 12%), 0 12px 28px rgb(0 0 0 / 24%),
+    0 28px 64px rgb(0 0 0 / 30%);
+  --elevation-inner: inset 0 0 0 0.5px rgb(255 255 255 / 8%);
 }
 
 .wco {
@@ -265,15 +338,16 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(t3-mobil
   --text-stardust-body: 0.8125rem;
   --text-stardust-body--line-height: 1.5;
   --radius-composer-control: 0.4375rem;
-  /* Two steps below Tailwind's text-xs (12px) for dense UI: metadata rows,
-     badges, counters, keyboard hints and diagnostics tables. 2xs is 11px,
-     3xs is 10px. Provider icon overlays use 4xs (8px) and 5xs (7px) to fit
+  /* One to two steps below Tailwind's text-xs (12px) for dense UI: metadata rows,
+     badges, counters, keyboard hints and diagnostics tables. 2xs is 12px,
+     3xs is 11px (floors for CJK legibility). Provider icon overlays use 4xs (8px) and
+     5xs (7px) to fit
      their smaller badges. Registered with tailwind-merge in
      lib/utils.ts so cn() treats them as font sizes, not colours. */
-  --text-2xs: 0.6875rem;
-  --text-2xs--line-height: calc(1 / 0.6875);
-  --text-3xs: 0.625rem;
-  --text-3xs--line-height: calc(0.875 / 0.625);
+  --text-2xs: 0.75rem;
+  --text-2xs--line-height: calc(1 / 0.75);
+  --text-3xs: 0.6875rem;
+  --text-3xs--line-height: calc(0.875 / 0.6875);
   --text-4xs: 0.5rem;
   --text-4xs--line-height: 1;
   --text-5xs: 0.4375rem;
@@ -282,14 +356,17 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(t3-mobil
      (composer context, pills). */
   --inset-shadow-control-highlight: 0 1px rgb(255 255 255 / 16%);
   --inset-shadow-control-pressed: 0 1px rgb(0 0 0 / 8%);
-  --ease-drawer: cubic-bezier(0.32, 0.72, 0, 1);
+  --ease-drawer: var(--motion-ease-standard);
+  /* A bare `transition` is a hover-length change on the standard curve, not 150ms ease. */
+  --default-transition-duration: var(--motion-hover);
+  --default-transition-timing-function: var(--motion-ease-standard);
   --ease-standard: var(--motion-ease-standard);
   --ease-exit: var(--motion-ease-exit);
   --ease-pop: var(--motion-ease-pop);
   /* The composer's elevation: a soft drop pulled in under the surface, shared
      by the composer, its context strip and attached banners. */
-  --shadow-composer: 0 1px 2px rgb(0 0 0 / 5%);
-  --shadow-composer-dark: 0 14px 32px -18px rgb(0 0 0 / 75%);
+  --shadow-composer: var(--elevation-1);
+  --shadow-composer-dark: var(--elevation-2);
   /* Overlap the lower toolbar backdrop by one pixel to cover the composer seam. */
   --spacing-composer-seam: calc(var(--spacing) * 4 - 1px);
   /* Dark-mode shade where an attached surface meets the composer: 10px of
@@ -529,18 +606,12 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(t3-mobil
 }
 
 @utility dialog-glass {
-  background: color-mix(in srgb, var(--background) var(--glass-opacity), transparent);
-  -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturation));
-  backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturation));
-  border-color: color-mix(in srgb, var(--contrast-foreground) 10%, transparent);
-  box-shadow: 0 24px 64px -24px rgb(0 0 0 / 65%);
-
-  @variant dark {
-    border-color: color-mix(in srgb, var(--color-white) 8%, transparent);
-    box-shadow:
-      inset 0 1px rgb(255 255 255 / 4%),
-      0 24px 72px -20px rgb(0 0 0 / 90%);
-  }
+  background: color-mix(in srgb, var(--popover) 96%, transparent);
+  -webkit-backdrop-filter: blur(28px) saturate(1.8);
+  backdrop-filter: blur(28px) saturate(1.8);
+  /* The 0.5px edge is part of the elevation itself. */
+  border: 0;
+  box-shadow: var(--elevation-3);
 
   @supports not ((-webkit-backdrop-filter: blur(1px)) or (backdrop-filter: blur(1px))) {
     background: var(--popover) !important;
@@ -548,28 +619,29 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(t3-mobil
 }
 
 @utility dialog-backdrop {
-  background: color-mix(in srgb, var(--background) 60%, transparent);
-  -webkit-backdrop-filter: blur(4px);
-  backdrop-filter: blur(4px);
+  background: rgb(0 0 0 / 16%);
+  -webkit-backdrop-filter: blur(6px);
+  backdrop-filter: blur(6px);
 
   @variant dark {
-    background: color-mix(in srgb, var(--background) 64%, transparent);
+    background: rgb(0 0 0 / 46%);
   }
 }
 
 @utility dropdown-glass {
-  background: color-mix(
-    in srgb,
-    var(--popover) 18%,
-    color-mix(in srgb, var(--popover) var(--glass-opacity), transparent)
-  );
-  -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturation));
-  backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturation));
-  border: 1px solid color-mix(in srgb, var(--contrast-foreground) 10%, transparent);
+  background: color-mix(in srgb, var(--popover) 96%, transparent);
+  -webkit-backdrop-filter: blur(28px) saturate(1.8);
+  backdrop-filter: blur(28px) saturate(1.8);
+  border: 0;
 
   @supports not ((-webkit-backdrop-filter: blur(1px)) or (backdrop-filter: blur(1px))) {
     background: var(--popover) !important;
   }
+}
+
+/* Height 3 for popovers, menus, selects and comboboxes (the single place their shadow lives). */
+@utility elevation-3 {
+  box-shadow: var(--elevation-3);
 }
 
 @utility topbar-scroll-fade {
@@ -1134,7 +1206,7 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(t3-mobil
 
   [data-settings-page-scroll] div.settings-search-target-pulse,
   [data-settings-page-scroll] section.settings-search-target-pulse > div:first-child {
-    animation: settings-search-target-pulse 650ms ease-in-out 2;
+    animation: settings-search-target-pulse 650ms var(--motion-ease-standard) 2;
     border-radius: 0.75rem;
   }
 
@@ -1215,8 +1287,8 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(t3-mobil
     background: var(--background);
     box-shadow: 0 1px 2px color-mix(in srgb, var(--contrast-foreground) 12%, transparent);
     transition:
-      transform 120ms ease,
-      box-shadow 120ms ease;
+      transform var(--motion-hover) var(--motion-ease-standard),
+      box-shadow var(--motion-hover) var(--motion-ease-standard);
   }
 
   .settings-slider::-moz-range-thumb {
@@ -1227,8 +1299,8 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(t3-mobil
     background: var(--background);
     box-shadow: 0 1px 2px color-mix(in srgb, var(--contrast-foreground) 12%, transparent);
     transition:
-      transform 120ms ease,
-      box-shadow 120ms ease;
+      transform var(--motion-hover) var(--motion-ease-standard),
+      box-shadow var(--motion-hover) var(--motion-ease-standard);
   }
 
   .settings-slider:hover::-webkit-slider-thumb {
@@ -1923,11 +1995,39 @@ body {
   font-variant-ligatures: none;
 }
 
-/* Lighter default icon stroke. In the base layer so stroke-* utilities still win; any
-   CSS beats lucide's stroke-width="2" attribute. */
 @layer base {
   :where(svg.lucide[stroke-width="2"]) {
     stroke-width: 1.75;
+  }
+
+  :where(
+    [data-workdesk-rail],
+    [data-chat-header],
+    [data-right-panel-tabbar],
+    [data-workspace-titlebar-controls],
+    [data-workdesk-new-thread],
+    [data-workdesk-search-toggle],
+    [data-sidebar-control],
+    [data-chat-composer-footer],
+    [data-slot="empty-media"]
+  ) :where(svg[data-icon-context]) {
+    stroke-width: 2;
+  }
+
+  :where(
+    [data-slot="menu-popup"],
+    [data-slot="menu-sub-content"],
+    [data-slot="select-popup"]
+  ) :where(svg[data-icon-context]) {
+    stroke-width: 1.75;
+  }
+
+  :where(
+    [data-workdesk-project-meta],
+    [data-session-stats],
+    [data-thread-details-meta]
+  ) :where(svg[data-icon-context]) {
+    stroke-width: 1.5;
   }
 }
 
@@ -2080,7 +2180,10 @@ code {
 .chat-markdown ol,
 .chat-markdown blockquote,
 .chat-markdown pre,
-.chat-markdown .chat-markdown-table-container,
+.chat-markdown .chat-markdown-table-container {
+  margin: var(--chat-prose-block-gap) 0;
+}
+
 .composer-tiptap ul,
 .composer-tiptap ol {
   margin: 0.65rem 0;
@@ -2092,28 +2195,41 @@ code {
 :is(.chat-markdown, .composer-tiptap) h4,
 :is(.chat-markdown, .composer-tiptap) h5,
 :is(.chat-markdown, .composer-tiptap) h6 {
-  margin: 1.25rem 0 0.5rem;
+  margin: 1.5rem 0 0.5rem;
   font-weight: 600;
-  line-height: 1.3;
+  line-height: 1.35;
   color: var(--contrast-foreground);
 }
 
 :is(.chat-markdown, .composer-tiptap) h1 {
-  font-size: 1.25rem;
+  font-size: 1.5rem;
 }
 
 :is(.chat-markdown, .composer-tiptap) h2 {
-  font-size: 1.125rem;
+  font-size: 1.3125rem;
 }
 
 :is(.chat-markdown, .composer-tiptap) h3 {
-  font-size: 1rem;
+  font-size: 1.125rem;
 }
 
 :is(.chat-markdown, .composer-tiptap) h4,
 :is(.chat-markdown, .composer-tiptap) h5,
 :is(.chat-markdown, .composer-tiptap) h6 {
-  font-size: 0.875rem;
+  font-size: 1rem;
+}
+
+/* A user turn is a bubble, not a document: slightly tighter leading than assistant prose. */
+.chat-markdown.user-message-markdown {
+  font-size: var(--chat-user-size);
+  line-height: var(--chat-user-leading);
+}
+
+[data-message-role="user"] [data-user-message-body] .chat-markdown.user-message-markdown,
+[data-message-role="assistant"] [data-thread-find-text] .chat-markdown,
+[data-timeline-row-kind="sent-message"] [data-assistant-citation-source] .chat-markdown {
+  --chat-user-size: 14px;
+  --chat-prose-size: 14px;
 }
 
 :is(.chat-markdown, .composer-tiptap) h6 {
@@ -2465,7 +2581,7 @@ code {
   .chat-markdown[data-streaming] > *,
   .chat-markdown[data-streaming] .chat-markdown-shiki,
   .chat-markdown[data-streaming] .chat-markdown-mermaid {
-    transition: opacity 600ms ease-out;
+    transition: opacity 600ms var(--motion-ease-standard);
 
     @starting-style {
       opacity: 0;
@@ -2680,8 +2796,8 @@ code {
   opacity: 0;
   transform: scaleX(1);
   transition:
-    transform 150ms ease-out,
-    opacity 150ms ease-out 220ms;
+    transform var(--motion-swap) var(--motion-ease-standard),
+    opacity var(--motion-swap) var(--motion-ease-standard) 220ms;
 }
 
 .preview-loading-progress[data-loading="true"] {
@@ -2704,7 +2820,7 @@ code {
 /* Let the sortable rows open label clearance before painting the dividers.
    This runs once per pickup; rows retain dnd-kit's normal 200ms transitions. */
 .sidebar-drag-boundary-label {
-  animation: sidebar-drag-label-reveal 200ms step-end;
+  animation: sidebar-drag-label-reveal var(--motion-enter) step-end;
 }
 
 @keyframes sidebar-drag-label-reveal {
@@ -3001,7 +3117,7 @@ html[data-sidebar-font-size] [data-app-sidebar] .text-2xs {
 }
 .stardust-star {
   opacity: 0.3;
-  animation: stardust-arrival 1.3s cubic-bezier(0.3, 0.7, 0.2, 1) both;
+  animation: stardust-arrival 1.3s var(--motion-ease-standard) both;
 }
 @keyframes stardust-arrival {
   0% {
@@ -3024,7 +3140,7 @@ html[data-sidebar-font-size] [data-app-sidebar] .text-2xs {
   stroke-width: 1.6;
 }
 .stardust-resume-tile {
-  transition: transform 0.2s cubic-bezier(0.3, 0.7, 0.2, 1);
+  transition: transform var(--motion-enter) var(--motion-ease-standard);
 }
 .stardust-resume-tile:hover {
   transform: translateY(-2px);
@@ -3055,9 +3171,9 @@ html[data-sidebar-font-size] [data-app-sidebar] .text-2xs {
   opacity: 1;
   transform: translateY(0);
   transition:
-    opacity 0.28s cubic-bezier(0.3, 0.7, 0.2, 1),
-    transform 0.28s cubic-bezier(0.3, 0.7, 0.2, 1),
-    max-height 0.28s cubic-bezier(0.3, 0.7, 0.2, 1);
+    opacity var(--motion-expand) var(--motion-ease-standard),
+    transform var(--motion-expand) var(--motion-ease-standard),
+    max-height var(--motion-expand) var(--motion-ease-standard);
   border-bottom: 1px solid var(--border);
 }
 .inbox-strip-leaving {
@@ -3176,5 +3292,58 @@ html[data-sidebar-font-size] [data-app-sidebar] .text-2xs {
   .inbox-strip-wrap {
     transition: none;
     transform: none;
+  }
+}
+
+/*
+ * Buttons and fields inside the shared dialogs: one height, one corner, one focus ring.
+ * The primary button is ink, the quiet one is a soft fill; destructive keeps its red.
+ */
+:is([data-slot="dialog-footer"], [data-slot="alert-dialog-footer"]) button {
+  height: 28px;
+  border-radius: 8px;
+  font-size: 13px;
+  box-shadow: none;
+
+  &::before {
+    display: none;
+  }
+
+  &.bg-primary {
+    background: var(--contrast-foreground);
+    border-color: var(--contrast-foreground);
+    color: var(--background);
+
+    &:hover {
+      background: color-mix(in srgb, var(--contrast-foreground) 86%, var(--background));
+    }
+  }
+
+  &:is(.bg-popover, [data-slot="dialog-close"], [data-slot="alert-dialog-close"]):not(.bg-destructive) {
+    background: var(--muted);
+    border-color: transparent;
+
+    &:hover {
+      background: var(--accent);
+    }
+  }
+}
+
+:is([data-slot="dialog-popup"], [data-slot="alert-dialog-popup"]) {
+  & :is([data-slot="input-control"], [data-slot="textarea-control"]) {
+    border-color: transparent;
+    border-radius: 8px;
+    background: var(--muted);
+    box-shadow: none;
+
+    &::before {
+      display: none;
+    }
+
+    &:focus-within {
+      border-color: var(--stardust-accent, #5b4be0);
+      background: var(--background);
+      box-shadow: 0 0 0 3px color-mix(in srgb, var(--stardust-accent, #5b4be0) 26%, transparent);
+    }
   }
 }

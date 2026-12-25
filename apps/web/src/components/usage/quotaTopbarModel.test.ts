@@ -10,10 +10,14 @@ import {
   DEFAULT_QUOTA_PREFERENCES,
   quotaAccounts,
   createQuotaAccountsSelector,
+  isQuotaLow,
   migrateQuotaPreferences,
+  reconcileQuotaPreferences,
   pinnedQuotaIdentity,
   quotaPins,
   quotaShownIds,
+  workdeskQuotaAccounts,
+  quotaInstanceEnvironment,
   quotaState,
   quotaWindow,
   sortQuotaAccounts,
@@ -184,6 +188,57 @@ describe("quota topbar data", () => {
     expect(select(present([]))).toEqual([]);
     expect(select(new Map())).toEqual([]);
   });
+  it("keeps a same-email ChatGPT connection visible beside the native Codex instance", () => {
+    const native = provider();
+    const instanceId = ProviderInstanceId.make("codex_kun");
+    const managed = provider({
+      instanceId,
+      displayName: "ChatGPT - 坤",
+      auth: { ...native.auth, subscriptionSharing: true },
+      usageLimits: {
+        checkedAt: native.checkedAt,
+        windows: [],
+        unavailable: { reason: "unsupported" },
+      },
+    });
+    const accounts = quotaAccounts(present([native, managed]));
+    expect(accounts.map((account) => account.title)).toEqual(["Codex 1", "ChatGPT - 坤"]);
+    expect(quotaPins(DEFAULT_QUOTA_PREFERENCES, accounts)).toEqual(
+      accounts.map((account) => account.id),
+    );
+    expect(quotaWindow(accounts[1]!, DEFAULT_QUOTA_PREFERENCES)).toBeNull();
+    expect(
+      quotaShownIds(DEFAULT_QUOTA_PREFERENCES, accounts, {
+        environmentId: "env",
+        instanceId,
+      }).followedId,
+    ).toBe(accounts[1]!.id);
+  });
+
+  it("fills an open slot in existing pins once for a new ChatGPT connection", () => {
+    const native = provider();
+    const managed = provider({
+      instanceId: ProviderInstanceId.make("codex_kun"),
+      usageLimits: {
+        checkedAt: native.checkedAt,
+        windows: [],
+        unavailable: { reason: "unsupported" },
+        externalUsage: { label: "ChatGPT usage", url: "https://chatgpt.com/#settings/Usage" },
+      },
+    });
+    const accounts = quotaAccounts(present([native, managed]));
+    const id = accounts[1]!.id;
+    const old = { ...DEFAULT_QUOTA_PREFERENCES, pinsEdited: true, pins: ["one", "two", "three"] };
+    const next = reconcileQuotaPreferences(old, accounts);
+    expect(next.pins).toEqual(["one", "two", "three", id]);
+    const unpinned = { ...next, pins: old.pins };
+    expect(reconcileQuotaPreferences(unpinned, accounts)).toBe(unpinned);
+    expect(reconcileQuotaPreferences({ ...old, pins: [] }, accounts).pins).toEqual([]);
+    expect(
+      reconcileQuotaPreferences({ ...old, pins: ["a", "b", "c", "d"] }, accounts).pins,
+    ).toEqual(["a", "b", "c", "d"]);
+  });
+
   it("does not hide an unreadable workspace behind another workspace on the same email", () => {
     const accounts = quotaAccounts(
       present([
@@ -327,16 +382,16 @@ describe("quota topbar data", () => {
         ...(displayName ? { displayName } : {}),
       });
     const two = present([
-      claude("claude-pro2", "a@example.invalid", "Claude 小号 Pro"),
-      claude("claude-pro3", "b@example.invalid", "Claude 小号 3"),
+      claude("sample-sub-a", "a@example.invalid", "Claude 示例甲"),
+      claude("sample-sub-b", "b@example.invalid", "Claude 示例乙"),
     ]);
 
     it("titles each login by its instance name, and a lone login by its driver", () => {
       const accounts = quotaAccounts(two);
-      expect(accounts.map((a) => a.title)).toEqual(["Claude 小号 Pro", "Claude 小号 3"]);
+      expect(accounts.map((a) => a.title)).toEqual(["Claude 示例甲", "Claude 示例乙"]);
       expect(accounts.map((a) => a.label)).toEqual(["Claude", "Claude"]);
       expect(
-        quotaAccounts(present([claude("claude-pro2", "a@example.invalid", "Mine")]))[0]!.title,
+        quotaAccounts(present([claude("sample-sub-a", "a@example.invalid", "Mine")]))[0]!.title,
       ).toBe("Claude");
       const unnamed = quotaAccounts(
         present([claude("one", "a@example.invalid"), claude("two", "b@example.invalid", "Claude")]),
@@ -349,33 +404,55 @@ describe("quota topbar data", () => {
       const [pro2, pro3] = accounts as [(typeof accounts)[0], (typeof accounts)[0]];
       const pinned = { ...DEFAULT_QUOTA_PREFERENCES, pinsEdited: true, pins: [pro2.id] };
       const on = (instanceId: string) => ({ environmentId: "env", instanceId });
-      expect(quotaShownIds(pinned, accounts, on("claude-pro3"))).toEqual({
+      expect(quotaShownIds(pinned, accounts, on("sample-sub-b"))).toEqual({
         ids: [pro3.id, pro2.id],
         followedId: pro3.id,
       });
-      expect(quotaShownIds(pinned, accounts, on("claude-pro2"))).toEqual({
+      expect(quotaShownIds(pinned, accounts, on("sample-sub-a"))).toEqual({
         ids: [pro2.id],
         followedId: pro2.id,
       });
       for (const current of [
         null,
         on("unknown"),
-        { environmentId: "other", instanceId: "claude-pro3" },
+        { environmentId: "other", instanceId: "sample-sub-b" },
       ])
         expect(quotaShownIds(pinned, accounts, current)).toEqual({
           ids: [pro2.id],
           followedId: null,
         });
       expect(
-        quotaShownIds({ ...pinned, followSession: false }, accounts, on("claude-pro3")).followedId,
+        quotaShownIds({ ...pinned, followSession: false }, accounts, on("sample-sub-b")).followedId,
       ).toBeNull();
       const noQuota = quotaAccounts(
         present([
-          claude("claude-pro2", "a@example.invalid"),
-          { ...claude("claude-pro3", "b@example.invalid"), usageLimits: undefined },
+          claude("sample-sub-a", "a@example.invalid"),
+          { ...claude("sample-sub-b", "b@example.invalid"), usageLimits: undefined },
         ]),
       );
-      expect(quotaShownIds(pinned, noQuota, on("claude-pro3")).followedId).toBeNull();
+      expect(quotaShownIds(pinned, noQuota, on("sample-sub-b")).followedId).toBeNull();
+    });
+
+    it("falls back to the first sorted login when the followed account is unavailable", () => {
+      const accounts = quotaAccounts(two);
+      const second = accounts[1]!;
+      expect(workdeskQuotaAccounts(accounts, second.id, true)).toEqual([second]);
+      expect(workdeskQuotaAccounts(accounts, null, true)).toEqual([accounts[0]]);
+      expect(workdeskQuotaAccounts(accounts, "missing", true)).toEqual([accounts[0]]);
+      expect(workdeskQuotaAccounts([], "missing", true)).toEqual([]);
+      expect(workdeskQuotaAccounts(accounts, null, false)).toEqual([accounts[0]]);
+      expect(workdeskQuotaAccounts([], null, false)).toEqual([]);
+    });
+
+    it("only infers a machine for uniquely scoped instance IDs", () => {
+      const accounts = quotaAccounts(two);
+      const instanceId = "sample-sub-b";
+      expect(quotaInstanceEnvironment(accounts, instanceId)).toBe("env");
+      expect(quotaInstanceEnvironment(accounts, "unknown")).toBeNull();
+      const other = quotaAccounts(
+        present([claude(instanceId, "c@example.invalid")], "connected", "other"),
+      );
+      expect(quotaInstanceEnvironment([...accounts, ...other], instanceId)).toBeNull();
     });
 
     it("gives each Claude login its own limits card instead of one averaged pool", () => {
@@ -388,7 +465,7 @@ describe("quota topbar data", () => {
       });
       expect(
         separate.flatMap((pool) => pool.accounts.map((a) => a.displayName)).toSorted(),
-      ).toEqual(["Claude 小号 3", "Claude 小号 Pro"]);
+      ).toEqual(["Claude 示例乙", "Claude 示例甲"]);
       expect(separate.every((pool) => pool.accounts.length === 1)).toBe(true);
       expect(new Set(separate.map(limitPoolId)).size).toBe(2);
       const lone = collectLimitPools(
@@ -420,5 +497,19 @@ describe("quota topbar order", () => {
       sortQuotaAccounts(accounts, DEFAULT_QUOTA_PREFERENCES, now, followed).map((a) => a.id);
     expect(order(null)).toEqual(["b", "d", "a", "c"]);
     expect(order("a")).toEqual(["a", "b", "d", "c"]);
+  });
+});
+
+describe("when the quota capsule turns amber", () => {
+  it("is amber on the workbench capsule only at 10% left or less", () => {
+    expect(isQuotaLow(10, true)).toBe(true);
+    expect(isQuotaLow(3, true)).toBe(true);
+    expect(isQuotaLow(11, true)).toBe(false);
+    expect(isQuotaLow(20, true)).toBe(false);
+    expect(isQuotaLow(null, true)).toBe(false);
+  });
+  it("keeps 20% for the older header capsule", () => {
+    expect(isQuotaLow(20, false)).toBe(true);
+    expect(isQuotaLow(21, false)).toBe(false);
   });
 });

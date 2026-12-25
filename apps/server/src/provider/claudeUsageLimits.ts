@@ -208,6 +208,25 @@ export function claudeUnifiedWindowsToUpdate(
   return windows.length > 0 ? { windows } : undefined;
 }
 
+/** The OAuth endpoint, like get_usage, reports percentages on a 0–100 scale. */
+export function claudeOAuthUsageToWindows(body: unknown): ReadonlyArray<ServerProviderUsageWindow> {
+  if (!body || typeof body !== "object") return [];
+  const windows: ServerProviderUsageWindow[] = [];
+  for (const id of Object.keys(WINDOWS)) {
+    const raw = (body as Record<string, unknown>)[id];
+    if (!raw || typeof raw !== "object") continue;
+    const { utilization, utilization_precise, resets_at } = raw as Record<string, unknown>;
+    const percent = [utilization_precise, utilization].find(
+      (value): value is number => typeof value === "number" && Number.isFinite(value) && value >= 0,
+    );
+    if (percent === undefined) continue;
+    windows.push(
+      makeWindow(id, percent, isoFromString(typeof resets_at === "string" ? resets_at : undefined)),
+    );
+  }
+  return windows;
+}
+
 /** get_usage percentages are already 0-100. */
 export function claudeUsageResponseToLimits(input: {
   readonly response: Pick<SDKControlGetUsageResponse, "rate_limits_available" | "rate_limits">;

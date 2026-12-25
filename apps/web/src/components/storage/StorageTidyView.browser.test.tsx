@@ -379,7 +379,8 @@ it.each([900, 1280])(
     const dialog = page.getByRole("alertdialog", { name: "确认清理已选的 9 项？" });
     await expect.element(dialog).toBeVisible();
     const cancel = dialog.getByRole("button", { name: "取消" });
-    await expect.element(cancel).toHaveFocus();
+    // A deletion has no default button: the card takes focus.
+    await expect.element(dialog).toHaveFocus();
     await userEvent.keyboard("{Shift>}{Tab}{/Shift}");
     await expect.element(dialog.getByRole("button", { name: "直接删除并释放" })).toHaveFocus();
     await userEvent.keyboard("{Tab}");

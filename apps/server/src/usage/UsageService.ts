@@ -220,10 +220,19 @@ const decodeCachedSources = Schema.decodeUnknownOption(
   }),
 );
 
+export interface PricedSessionUsage {
+  readonly sessionKey: string | null;
+  readonly timestampMs: number;
+  readonly costUsd: number;
+}
+
 export class UsageService extends Context.Service<
   UsageService,
   {
     readonly readSummary: (input: UsageSummaryInput) => Effect.Effect<UsageSummary, UsageReadError>;
+    readonly readSessionCosts: (
+      input: UsageSummaryInput,
+    ) => Effect.Effect<readonly PricedSessionUsage[], UsageReadError>;
     readonly refreshRates: Effect.Effect<UsagePricing>;
     readonly modelRates: (models: readonly string[]) => Effect.Effect<ReadonlyMap<string, number>>;
   }
@@ -969,6 +978,7 @@ const makeUsageService = Effect.fn("UsageService.make")(function* (allowRemotePr
     input: UsageSummaryInput,
     settings: ServerSettingsValue,
     provisional: boolean,
+    onSessionCost?: (entry: PricedSessionUsage) => void,
   ) {
     if (input.sinceDay > input.untilDay) {
       return yield* new UsageReadError({
@@ -1170,6 +1180,21 @@ const makeUsageService = Effect.fn("UsageService.make")(function* (allowRemotePr
       priceOverrides,
       modelAliases,
       rateModel: (provider, model) => providerRateModels.get(provider)?.(model),
+      ...(onSessionCost === undefined
+        ? {}
+        : {
+            onPricedRecord: (record: UsageRecord, costUsd: number, transcriptPath?: string) => {
+              const driver = driverKindByProvider.get(record.provider);
+              const nativeId =
+                record.provider === "pi" ? transcriptPath?.replace(/\.zst$/, "") : record.sessionId;
+              onSessionCost({
+                sessionKey:
+                  driver && nativeId ? UsageProjectAttribution.sessionKey(driver, nativeId) : null,
+                timestampMs: record.timestampMs,
+                costUsd,
+              });
+            },
+          }),
       ...(sessionProjects === null
         ? {}
         : {
@@ -1455,6 +1480,16 @@ const makeUsageService = Effect.fn("UsageService.make")(function* (allowRemotePr
     return yield* Deferred.await(deferred);
   });
 
+  const readSessionCosts = Effect.fn("UsageService.readSessionCosts")(function* (
+    input: UsageSummaryInput,
+  ) {
+    const settings = yield* readSettings;
+    const costs: PricedSessionUsage[] = [];
+    yield* scanSummary(input, settings, false, (entry) => costs.push(entry));
+    yield* schedulePersist;
+    return costs;
+  });
+
   const modelRates = Effect.fn("UsageService.modelRates")(function* (models: readonly string[]) {
     yield* ensureRates(false);
     const settings = yield* settingsService.getSettings.pipe(Effect.orElseSucceed(() => null));
@@ -1466,7 +1501,7 @@ const makeUsageService = Effect.fn("UsageService.make")(function* (allowRemotePr
       }),
     );
   });
-  return { readSummary, refreshRates, modelRates, awaitPersisted } as const;
+  return { readSummary, readSessionCosts, refreshRates, modelRates, awaitPersisted } as const;
 });
 
 /** Pure usage tests supply a fake HTTP transport for remote pricing scenarios. */

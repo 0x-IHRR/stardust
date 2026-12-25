@@ -7,7 +7,7 @@ import { useLocalStorage } from "~/hooks/useLocalStorage";
 import { useUiText } from "~/i18n/useUiText";
 import { UsageLimitBrand } from "./UsageLimitBrand";
 import { providerClients } from "../settings/providerDriverMeta";
-import { XIcon } from "lucide-react";
+import { XIcon } from "~/components/stardust-icons";
 
 export const LIMIT_SLOTS_KEY = "t3code:usage-limit-slots:v1";
 const PITCH: Record<string, readonly [string, string]> = {

@@ -75,8 +75,8 @@ it("exposes Stardust-only update and privacy controls in Chinese About settings"
   } finally {
     useStardustStats.getState().setEnabled(true);
   }
-  await expect.element(screen.getByText("命令行工具", { exact: true })).toBeVisible();
-  await expect.element(screen.getByText("在任意终端用 `t3` 命令运行星尘。")).toBeVisible();
+  expect(screen.container.textContent).not.toContain("命令行工具");
+  expect(screen.container.textContent).not.toMatch(/\bt3\b/i);
   if (import.meta.env.VITE_STARDUST_FIX_SHOTS) {
     await page.screenshot({
       path: `${import.meta.env.VITE_STARDUST_FIX_SHOTS}/09-about-fixed.png`,

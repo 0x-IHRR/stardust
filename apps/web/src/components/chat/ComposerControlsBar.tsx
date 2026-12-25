@@ -1,9 +1,14 @@
+import { useWorkbenchMode } from "../../workbenchMode";
+import { scopedThreadKey } from "@t3tools/client-runtime/environment";
+import { usePublishComposerQuotaSource } from "./composerQuotaSource";
 import type { ChatComposerProps } from "./ChatComposer";
+import { OrgPickerBotSection, sameModel } from "../organization/OrgPickerBotSection";
+import { useOrgThreadContext } from "../organization/OrgThread";
 import type { PromptUltrathink } from "./TraitsPicker";
 import type { ProviderInstanceEntry } from "../../providerInstances";
 import { type AppModelOption } from "../../modelSelection";
 import { useGT } from "gt-react";
-import { CircleAlertIcon } from "lucide-react";
+import { CircleAlertIcon } from "~/components/stardust-icons";
 import { CompactComposerControlsMenu } from "./CompactComposerControlsMenu";
 import { ComposerControl } from "./ComposerControl";
 import {
@@ -135,8 +140,8 @@ export function ComposerControlsBar(props: {
     modelPickerIconClassName,
     getModelDisabledReason,
   } = props;
-  // V9: only full access stays out of the footer; Auto and Supervised always show their capsule,
-  // whatever the user's default is.
+  // The workbench keeps the live permission setting and its shortcut inside the unified picker.
+  const workdeskPicker = useWorkbenchMode((state) => state.mode === "orca") && unifiedModelPicker;
   const accessMatchesDefault = compatibleRuntimeMode === "full-access";
   const {
     accessDisplay,
@@ -146,12 +151,14 @@ export function ComposerControlsBar(props: {
     overflowShowsPermissions,
     pickerOwnsModeShortcut,
   } = resolveComposerControlsOwnership({
-    matchesDefault: accessMatchesDefault || props.permissionsShownInStrip,
+    matchesDefault: workdeskPicker || accessMatchesDefault || props.permissionsShownInStrip,
     collapsed: composerControlsCollapsed,
     measuredHiddenBlockCount,
   });
   const controlSize = composerControlsCollapsed ? "xs" : "sm";
   const gt = useGT();
+  const orgThread = useOrgThreadContext(routeKind === "server" ? routeThreadRef.threadId : null);
+  const orgBot = orgThread.context?.bot ?? null;
   const applyThreadModelPick = useApplyThreadModelPick();
   const applyRouteThreadModelPick = useStableCallback(() => applyThreadModelPick(routeThreadRef));
   const traitsInput = resolveComposerTraitsInput({
@@ -173,6 +180,16 @@ export function ComposerControlsBar(props: {
     props.effortDisplay,
     controlSize,
     unifiedModelPicker,
+  );
+  usePublishComposerQuotaSource(
+    routeKind === "draft" && draftId ? draftId : scopedThreadKey(routeThreadRef),
+    {
+      environmentId,
+      instanceId: selectedInstanceId,
+      modelLabel:
+        selectedProviderModels.find((model) => model.slug === selectedModel)?.name ?? selectedModel,
+      fast: effort.fast ?? false,
+    },
   );
   const restingBlockDefs = showModeBlock
     ? [
@@ -218,6 +235,16 @@ export function ComposerControlsBar(props: {
       workspaceCwd={props.workspaceCwd}
       compact={false}
       isComposerOwned
+      {...(orgBot
+        ? {
+            chipBadge:
+              orgBot.modelSelection === null ||
+              sameModel(selectedModelSelection, orgBot.modelSelection)
+                ? "Bot 设定"
+                : "本会话",
+            extraFooter: <OrgPickerBotSection bot={orgBot} selection={selectedModelSelection} />,
+          }
+        : {})}
       // The trigger grows away from this edge when its model or effort label changes.
       popupAlign={composerControlsCollapsed ? "start" : "end"}
       disabled={providerCatalogPending || isSendBusy}

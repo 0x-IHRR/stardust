@@ -1,6 +1,7 @@
+import { hasWorkflowQuestion } from "./workflowAttention";
 import { type EnvironmentId, type WorkflowRunSubject } from "@t3tools/contracts";
 import { msg, T, useGT, useMessages } from "gt-react";
-import { WorkflowIcon } from "lucide-react";
+import { WorkflowIcon } from "~/components/stardust-icons";
 import * as Schema from "effect/Schema";
 import { useState, type ReactNode } from "react";
 
@@ -86,6 +87,7 @@ export function WorkflowsEmpty({
 export function WorkflowRunsView({
   environmentId,
   selectedRunId,
+  otherActions = [],
   paneOpen,
   shownTab,
   onSelect,
@@ -95,6 +97,7 @@ export function WorkflowRunsView({
 }: {
   readonly environmentId: EnvironmentId;
   readonly selectedRunId: string | null;
+  readonly otherActions?: readonly { id: string; title: string; open: () => void }[];
   /** Something is open beside the run, so the list makes room below `xl`. */
   readonly paneOpen: boolean;
   /** What shows beside the run, so what opened it can say so. */
@@ -172,7 +175,7 @@ export function WorkflowRunsView({
   if (snapshot.runs.length === 0 && snapshot.workflows.length === 0 && selectedRunId !== null) {
     return withProblem(notHere);
   }
-  if (snapshot.runs.length === 0 && snapshot.workflows.length === 0) {
+  if (snapshot.runs.length === 0 && snapshot.workflows.length === 0 && !otherActions.length) {
     return withProblem(
       <WorkflowsEmpty
         title={gt("No workflow runs yet")}
@@ -207,7 +210,9 @@ export function WorkflowRunsView({
   );
   const visible = listedWorkflowRuns(snapshot.runs, showSkipped || openedSkipped);
   const groups = groupWorkflowRuns(snapshot.workflows, visible.runs, snapshot.questions);
-  const lists = workflowRunLists(groups);
+  const runs = workflowRunLists(groups);
+  const lists = { ...runs, "needs-you": runs["needs-you"].filter(hasWorkflowQuestion) };
+  const waiting = lists["needs-you"].length + otherActions.length;
   const all = allWorkflowRunNodes(groups);
   const section = groups.workflows.find((candidate) => candidate.name === workflow) ?? null;
   // A run that another invoked is not in the list itself; the one it is part of stands for it.
@@ -220,7 +225,11 @@ export function WorkflowRunsView({
   const selected =
     selectedRunId === null ? null : (all.find((node) => node.run.runId === selectedRunId) ?? null);
   // A run opened by its link is shown in a list that has it, so the list never points at nothing.
-  const opening = defaultWorkflowListTab(groups);
+  const opening = waiting
+    ? "needs-you"
+    : groups.needsYou.length
+      ? "all"
+      : defaultWorkflowListTab(groups);
   const holds = (candidate: WorkflowListTab) =>
     lists[candidate].some((node) => node.run.runId === listedFor(selected));
   const tab =
@@ -305,6 +314,7 @@ export function WorkflowRunsView({
               {TABS.map(({ value, label }) => (
                 <Toggle key={value} value={value}>
                   {m(label)}
+                  {value === "needs-you" && waiting > 0 ? " " + waiting : null}
                 </Toggle>
               ))}
             </ToggleGroup>
@@ -384,7 +394,21 @@ export function WorkflowRunsView({
           </div>
           <ScrollArea className="min-h-0 flex-1">
             <nav aria-label={gt("Workflow runs")} className="p-2 pt-1">
-              {listed.length === 0 ? (
+              {tab === "needs-you" &&
+                kind === EVERY_KIND &&
+                !section &&
+                otherActions.map((e) => (
+                  <button
+                    type="button"
+                    key={e.id}
+                    className="block w-full truncate rounded-lg p-2 text-left text-sm hover:bg-muted"
+                    onClick={e.open}
+                  >
+                    {e.title}
+                  </button>
+                ))}
+              {listed.length === 0 &&
+              !(tab === "needs-you" && kind === EVERY_KIND && !section && otherActions.length) ? (
                 <p className="px-2 py-6 text-center text-xs text-muted-foreground">
                   {section?.neverRan
                     ? gt("Has not run yet.")

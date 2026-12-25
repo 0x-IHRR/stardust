@@ -2,7 +2,7 @@ import { useAuth } from "@clerk/react";
 import type { EnvironmentId } from "@t3tools/contracts";
 import { Link } from "@tanstack/react-router";
 import { T } from "gt-react";
-import { CheckIcon } from "lucide-react";
+import { CheckIcon } from "~/components/stardust-icons";
 import { type ReactNode, useState } from "react";
 
 import { appDisplayName, DESKTOP_DOWNLOAD_URL } from "~/branding";

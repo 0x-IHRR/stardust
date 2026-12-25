@@ -4,9 +4,8 @@ import type { ScopedThreadRef } from "@t3tools/contracts";
 import { create } from "zustand";
 import type { BoardData } from "./taskBoard.logic";
 export const TASK_BOARD_ORIGIN = "http://127.0.0.1:8765";
-export const TASK_BOARD_START_COMMAND =
-  "launchctl kickstart -k gui/$(id -u)/com.xiaoxin.task-board";
 interface BoardState {
+  deskWaiting?: number | null;
   reveal: { folder: string | null; revision: number } | null;
   data: BoardData | null;
   error: string | null;

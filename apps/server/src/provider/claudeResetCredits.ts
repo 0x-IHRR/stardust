@@ -1,16 +1,24 @@
+// @effect-diagnostics-next-line nodeBuiltinImport:off -- Claude CLI keychain names use a synchronous SHA-256 hash.
+import * as NodeCrypto from "node:crypto";
 import type {
   ProviderConsumeResetCreditOutcome,
   ServerProviderResetCreditOption,
   ServerProviderResetCredits,
 } from "@t3tools/contracts";
+import { collectUint8StreamText } from "@t3tools/provider-core/server/collectStreamText";
+import { makeUsageLimits } from "@t3tools/provider-core/server/usageLimits";
 import * as HostProcess from "@t3tools/shared/HostProcess";
+import * as Cause from "effect/Cause";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
+import { ChildProcess, ChildProcessSpawner } from "effect/process";
 import { HttpClient, HttpClientRequest, HttpClientResponse } from "effect/http";
+
+import { claudeOAuthUsageToWindows } from "./claudeUsageLimits.ts";
 
 const API_BASE = "https://api.anthropic.com";
 const PROGRAM = "cedar_ember";
@@ -21,6 +29,7 @@ const COMPLETE_TIMESTAMP = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[
 const Credentials = Schema.Struct({
   claudeAiOauth: Schema.optional(Schema.Struct({ accessToken: Schema.optional(Schema.String) })),
 });
+const decodeCredentials = Schema.decodeOption(Schema.fromJsonString(Credentials));
 const Config = Schema.Struct({
   oauthAccount: Schema.optional(
     Schema.Struct({
@@ -191,6 +200,38 @@ const readJson = Effect.fn("claudeResetCredits.readJson")(function* <S extends S
   );
 });
 
+export function claudeKeychainServiceName(absoluteConfigDir: string, defaultConfigDir: string) {
+  const base = "Claude Code-credentials";
+  if (absoluteConfigDir === defaultConfigDir) return base;
+  const suffix = NodeCrypto.createHash("sha256")
+    .update(absoluteConfigDir)
+    .digest("hex")
+    .slice(0, 8);
+  return `${base}-${suffix}`;
+}
+
+const readKeychainAccessToken = Effect.fn("claudeOAuth.readKeychainAccessToken")(function* (
+  configDir: string,
+) {
+  const path = yield* Path.Path;
+  const home = yield* HostProcess.HomeDirectory;
+  const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
+  const service = claudeKeychainServiceName(path.resolve(configDir), path.resolve(home, ".claude"));
+  const child = yield* spawner.spawn(
+    ChildProcess.make("/usr/bin/security", ["find-generic-password", "-s", service, "-w"], {
+      forceKillAfter: "1 second",
+      stderr: "ignore",
+    }),
+  );
+  const [stdout, code] = yield* Effect.all(
+    [collectUint8StreamText({ stream: child.stdout, maxBytes: 65536 }), child.exitCode],
+    { concurrency: "unbounded" },
+  );
+  if (Number(code) !== 0 || stdout.truncated || stdout.invalidUtf8) return undefined;
+  const credentials = Option.getOrUndefined(decodeCredentials(stdout.text));
+  return credentials?.claudeAiOauth?.accessToken?.trim() || undefined;
+}, Effect.scoped);
+
 const readAccessToken = Effect.fn("claudeResetCredits.readAccessToken")(function* (
   configDir: string,
 ) {
@@ -206,6 +247,34 @@ const withClaudeHeaders = (token: string, version: string) =>
     "anthropic-beta": "oauth-2025-04-20",
     "user-agent": `claude-cli/${version} (external, cli)`,
   });
+
+export const readClaudeOAuthUsage = Effect.fn("readClaudeOAuthUsage")(
+  function* (configDir: string, version: string) {
+    const token =
+      (yield* HostProcess.Platform) === "darwin"
+        ? yield* readKeychainAccessToken(configDir)
+        : yield* readAccessToken(configDir);
+    if (!token) return { outcome: "missing-credentials" } as const;
+    const client = yield* HttpClient.HttpClient;
+    const response = yield* client
+      .execute(
+        HttpClientRequest.get(`${API_BASE}/api/oauth/usage`).pipe(
+          withClaudeHeaders(token, version),
+        ),
+      )
+      .pipe(Effect.provideService(HttpClient.TracerDisabledWhen, () => true));
+    if (response.status !== 200)
+      return { outcome: "http-error", httpStatus: response.status } as const;
+    const windows = claudeOAuthUsageToWindows(yield* response.json);
+    if (windows.length === 0) return { outcome: "missing-windows" } as const;
+    const checkedAt = DateTime.formatIso(yield* DateTime.now);
+    return { outcome: "ok", limits: makeUsageLimits({ checkedAt, windows }) } as const;
+  },
+  Effect.timeout("10 seconds"),
+  Effect.catch((error) =>
+    Effect.succeed({ outcome: Cause.isTimeoutError(error) ? "timeout" : "failed" } as const),
+  ),
+);
 
 export const readClaudeResetCredits = Effect.fn("readClaudeResetCredits")(
   function* (configDir: string, version: string) {

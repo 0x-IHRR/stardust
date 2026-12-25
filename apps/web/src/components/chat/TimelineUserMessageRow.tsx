@@ -38,12 +38,12 @@ import {
   ChevronDownIcon,
   DownloadIcon,
   EyeIcon,
-  type LucideIcon,
+  type IconComponent,
   MessagesSquareIcon,
   Redo2Icon,
   PencilIcon,
   LinkIcon,
-} from "lucide-react";
+} from "~/components/stardust-icons";
 import { Button, InlineButton } from "../ui/button";
 import { FreshSessionRow, ModelSwitchRow } from "./V2LifecycleRow";
 import { useAssetUrlRefresh, useAssetUrls, useAssetUrlState } from "../../assets/assetUrls";
@@ -84,6 +84,8 @@ import { markdownProseDirection } from "~/textDirection";
 import { useMediaQuery } from "~/hooks/useMediaQuery";
 import { formatChatTimestampTooltip, formatDayAwareTimestamp } from "../../timestampFormat";
 import { WorkflowOpeningBlock } from "./WorkflowOpeningBlock";
+import { isDispatchPrompt } from "../organization/orgLogic";
+import { useOrgThreadContext } from "../organization/OrgThread";
 import { useTallEnoughToFold } from "./useTallEnoughToFold";
 import { TimelineRowCtx, TimelineRowActivityCtx, type TimelineRow } from "./timelineRowContext";
 import {
@@ -283,6 +285,15 @@ export function UserMessageRow({ row }: { row: Extract<TimelineRow, { kind: "mes
 
 function UserMessageContent({ row }: { row: Extract<TimelineRow, { kind: "message" }> }) {
   const ctx = use(TimelineRowCtx);
+  const org = useOrgThreadContext(ctx.threadRef?.threadId ?? null);
+  const presentation = resolveUserMessagePresentation(row.message);
+  if (
+    org.context &&
+    presentation.attribution !== "automation" &&
+    isDispatchPrompt(presentation.text, org.context)
+  ) {
+    return <OrgDispatchMessageRow row={row} goal={org.context.goal} />;
+  }
   return ctx.workflowOpening?.messageId === row.message.id ? (
     <WorkflowOpeningBlock
       opening={ctx.workflowOpening}
@@ -295,6 +306,58 @@ function UserMessageContent({ row }: { row: Extract<TimelineRow, { kind: "messag
     <AutomationMessageRow row={row} />
   ) : (
     <UserTimelineRow row={row} />
+  );
+}
+
+/**
+ * A Bot's dispatch prompt carries its header, rules, memory and authority. The thread shows the
+ * goal in one line and folds the rest behind 「点开查看」.
+ */
+function OrgDispatchMessageRow({
+  row,
+  goal,
+}: {
+  row: Extract<TimelineRow, { kind: "message" }>;
+  goal: string;
+}) {
+  const ctx = use(TimelineRowCtx);
+  const [expanded, setExpanded] = useState(false);
+  const { text } = resolveUserMessagePresentation(row.message);
+  const firstLine = goal.trim().split(/\r?\n/, 1)[0] ?? "";
+  return (
+    <div className="group flex flex-col items-end gap-1" data-org-dispatch-message="">
+      <div
+        className={cn(
+          "min-w-0 max-w-[80%] rounded-2xl bg-message text-message-foreground",
+          BUBBLE_CHIP_CLASS_NAME,
+          expanded && "w-full",
+        )}
+        data-user-message-bubble=""
+      >
+        <button
+          type="button"
+          aria-expanded={expanded}
+          data-scroll-anchor-ignore
+          onClick={() => setExpanded((value) => !value)}
+          className="flex w-full cursor-pointer flex-col items-start gap-0.5 px-3.5 py-2.5 text-left"
+        >
+          <span className="line-clamp-1 text-sm">{firstLine}……</span>
+          <span className="text-xs text-muted-foreground">
+            派发 · 已附带准则、记忆和授权（{expanded ? "点此收起" : "点开查看"}）
+          </span>
+        </button>
+        {expanded || ctx.findActive ? (
+          <div
+            hidden={!expanded}
+            className={cn("px-3 pb-3", !ctx.findActive && "max-h-96 overflow-auto")}
+            data-thread-find-text="true"
+          >
+            <UserMessageBody text={text} skills={ctx.skills} markdownCwd={ctx.markdownCwd} />
+          </div>
+        ) : null}
+      </div>
+      <UserMessageProjectedStatus row={row} />
+    </div>
   );
 }
 
@@ -355,7 +418,7 @@ function AutomationMessageRow({ row }: { row: Extract<TimelineRow, { kind: "mess
       </div>
       <UserMessageProjectedStatus row={row} />
       {expanded ? (
-        <div className="flex w-full max-w-[80%] items-center justify-end pe-1 text-xs tabular-nums opacity-0 transition-opacity duration-200 pointer-coarse:opacity-100 focus-within:opacity-100 group-hover:opacity-100">
+        <div className="flex w-full max-w-[80%] items-center justify-end pe-1 text-xs tabular-nums opacity-0 transition-opacity duration-(--motion-enter) pointer-coarse:opacity-100 focus-within:opacity-100 group-hover:opacity-100">
           <div className="flex shrink-0 items-center gap-2">
             {scheduledTaskId ? (
               <Link
@@ -403,7 +466,7 @@ export function useScheduledTaskTitle(
 }
 
 export function FoldedMessageHeader(props: {
-  icon: LucideIcon;
+  icon: IconComponent;
   label: string;
   /** A generic label (not a thread title) never truncates, whatever its length in the UI language. */
   fitLabel?: boolean;
@@ -1142,7 +1205,7 @@ function UserTimelineRow({ row }: { row: Extract<TimelineRow, { kind: "message" 
 }
 
 const ACTIONS_REVEAL_CLASS_NAME =
-  "items-center text-xs tabular-nums opacity-0 transition-opacity duration-200 pointer-coarse:opacity-100 focus-within:opacity-100 group-hover:opacity-100";
+  "items-center text-xs tabular-nums opacity-0 transition-opacity duration-(--motion-enter) pointer-coarse:opacity-100 focus-within:opacity-100 group-hover:opacity-100";
 
 function UserMessageIntentMarker({
   intent,

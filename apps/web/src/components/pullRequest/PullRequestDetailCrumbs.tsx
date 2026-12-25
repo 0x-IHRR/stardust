@@ -2,7 +2,7 @@ import type { ScopedThreadRef } from "@t3tools/contracts";
 import { contextMenuSourceOf } from "../../contextMenuSource";
 import { sourceControlClients } from "@t3tools/client-runtime/source-control-clients";
 import { T, useGT } from "gt-react";
-import { ArrowLeftIcon, ExternalLinkIcon } from "lucide-react";
+import { ArrowLeftIcon, ExternalLinkIcon } from "~/components/stardust-icons";
 import type { MouseEvent as ReactMouseEvent } from "react";
 
 import { useOpenLink } from "~/browser/useOpenLink";
@@ -33,7 +33,7 @@ const openNumberContextMenu = (event: ReactMouseEvent, detail: CrumbsPullRequest
 };
 
 const ROW_CLASS_NAME =
-  "col-start-1 row-start-1 flex min-w-0 items-center gap-1 text-sm text-muted-foreground transition-[opacity,transform] ease-out motion-reduce:transform-none motion-reduce:transition-none sm:text-xs";
+  "col-start-1 row-start-1 flex min-w-0 items-center gap-1 text-sm text-muted-foreground transition-[opacity,transform] ease-standard motion-reduce:transform-none motion-reduce:transition-none sm:text-xs";
 
 function BackButton({ onBack, focusable }: { onBack: () => void; focusable: boolean }) {
   const gt = useGT();
@@ -140,8 +140,8 @@ export function PullRequestDetailCrumbs({
         className={cn(
           ROW_CLASS_NAME,
           condensed
-            ? "pointer-events-none -translate-y-1 opacity-0 duration-100"
-            : "translate-y-0 opacity-100 delay-50 duration-150",
+            ? "pointer-events-none -translate-y-1 opacity-0 duration-(--motion-hover)"
+            : "translate-y-0 opacity-100 delay-50 duration-(--motion-swap)",
         )}
       >
         {ready ? (
@@ -192,8 +192,8 @@ export function PullRequestDetailCrumbs({
         className={cn(
           ROW_CLASS_NAME,
           condensed
-            ? "translate-y-0 opacity-100 delay-50 duration-150"
-            : "pointer-events-none translate-y-1 opacity-0 duration-100",
+            ? "translate-y-0 opacity-100 delay-50 duration-(--motion-swap)"
+            : "pointer-events-none translate-y-1 opacity-0 duration-(--motion-hover)",
         )}
       >
         {ready ? (

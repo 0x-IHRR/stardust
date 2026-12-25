@@ -5,7 +5,7 @@ import { cleanupRisk } from "./cleanupModel";
 import { useAppleMaterialTheme } from "../../hooks/useTheme";
 import { CleanupDashboard, CleanupHistory } from "./CleanupDashboard";
 import { UsageCount } from "./UsageMotion";
-import { HardDriveIcon, LockKeyholeIcon, FolderArchiveIcon, ArrowRightIcon } from "lucide-react";
+import { HardDriveIcon, LockKeyholeIcon, FolderArchiveIcon, ArrowRightIcon } from "~/components/stardust-icons";
 import type { StorageActionInput, StorageInspection, StorageOperation } from "@t3tools/contracts";
 import { useId, useRef, useState } from "react";
 import { Button } from "../ui/button";

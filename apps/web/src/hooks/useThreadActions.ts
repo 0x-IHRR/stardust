@@ -64,6 +64,7 @@ import { showThreadUndoNotice } from "./showThreadUndoNotice";
 import { useAtomCommand } from "../state/use-atom-command";
 import { threadTriagePermitted, useOrchestrationCommand } from "../state/use-orchestration-command";
 import { useAtomQueryRunner } from "../state/use-atom-query-runner";
+import { uiText } from "../i18n";
 
 export class ThreadArchiveBlockedError extends Schema.TaggedError<ThreadArchiveBlockedError>()(
   "ThreadArchiveBlockedError",
@@ -600,7 +601,7 @@ export function useThreadActions() {
             "",
             m(msg("Delete the worktree too?")),
           ].join("\n"),
-          { variant: "destructive" },
+          { variant: "destructive", confirmLabel: uiText("Delete worktree") },
         ),
       );
       if (confirmationResult._tag === "Failure") {
@@ -1044,7 +1045,7 @@ export function useThreadActions() {
               : m(msg('Delete thread "{title}"?', { title })),
             m(msg("This permanently clears conversation history for this thread.")),
           ].join("\n"),
-          { variant: "destructive" },
+          { variant: "destructive", confirmLabel: uiText("Delete task") },
         ),
       );
       if (confirmationResult._tag === "Failure") {

@@ -1,3 +1,4 @@
+import {isSkipped} from "../workdesk/workdeskInbox";
 import { uiText } from "~/i18n";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { managedCapabilityDenial } from "@t3tools/client-runtime/contract-labels";
@@ -15,7 +16,7 @@ import {
   PlayIcon,
   PlusIcon,
   Trash2Icon,
-} from "lucide-react";
+} from "~/components/stardust-icons";
 import { type ReactNode, useRef, useState } from "react";
 import type {
   EnvironmentId,
@@ -400,6 +401,7 @@ function statusVariant(status: ScheduledTask["lastRunStatus"]) {
 export function ScheduledTasksSettings(target: {
   readonly environmentId?: EnvironmentId;
   readonly taskId?: ScheduledTaskId | undefined;
+  readonly create?: boolean;
 }) {
   const setting = useSearchableSetting();
   const gt = useGT();
@@ -444,10 +446,10 @@ export function ScheduledTasksSettings(target: {
   const navigate = useNavigate({ from: "/settings/scheduled-tasks" });
   const closeEditor = () => {
     setEditor(null);
-    if (target.taskId === undefined) return;
+    if (target.taskId === undefined && !target.create) return;
     void navigate({
       to: "/settings/scheduled-tasks",
-      search: ({ taskId: _closed, ...rest }) => rest,
+      search: ({ taskId: _closed, create: _created, ...rest }) => rest,
       replace: true,
     });
   };
@@ -463,6 +465,13 @@ export function ScheduledTasksSettings(target: {
     permittedEnvironments.find(
       (entry) => entry.environmentId === defaultEnvironment?.environmentId,
     ) ?? permittedEnvironments[0];
+  const [openedCreateLink, setOpenedCreateLink] = useState(false);
+  if (!target.create && openedCreateLink) setOpenedCreateLink(false);
+  if (target.create && !openedCreateLink && creationEnvironment) {
+    setOpenedCreateLink(true);
+    if (editor === null)
+      setEditor({ environmentId: creationEnvironment.environmentId, task: null });
+  }
   return (
     <SettingsPageContainer>
       <SettingsSection
@@ -892,7 +901,7 @@ function ScheduledTaskRow({
               gt("Not scheduled")
             )}
           </span>
-          {task.lastRunStatus !== "never" ? (
+          {isSkipped(task.lastRunError)?<Badge>已跳过</Badge>:task.lastRunStatus !== "never" ? (
             <Badge variant={statusVariant(task.lastRunStatus)}>
               {messages(RUN_STATUS_LABELS[task.lastRunStatus])}
             </Badge>
@@ -900,7 +909,7 @@ function ScheduledTaskRow({
           {task.threadId !== null && scheduledTaskThreadMode(task) !== "new_thread" ? (
             <ScheduledTaskThreadLink environmentId={environmentId} threadId={task.threadId} />
           ) : null}
-          {task.lastRunError ? <span className="text-destructive">{task.lastRunError}</span> : null}
+          {task.lastRunError && !isSkipped(task.lastRunError) ? <span className="text-destructive">{task.lastRunError}</span> : null}
         </div>
       }
       control={

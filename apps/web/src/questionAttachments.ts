@@ -26,10 +26,41 @@ import {
   threadContextsReferencedByAnswer,
 } from "./pendingUserInput";
 
+const answerStorageKey = "stardust:question-text:v1";
+type AnswerMap = Record<string, Record<string, PendingUserInputDraftAnswer>>;
+function textOnly(input: AnswerMap): AnswerMap {
+  const result: AnswerMap = {};
+  for (const [key, questions] of Object.entries(input)) {
+    if (!key.startsWith("[") || !questions || typeof questions !== "object") continue;
+    const entries = Object.entries(questions).flatMap(([id, a]) =>
+      typeof a?.customAnswer === "string" && a.customAnswer
+        ? [[id, { customAnswer: a.customAnswer }]]
+        : [],
+    );
+    if (entries.length) result[key] = Object.fromEntries(entries);
+  }
+  return result;
+}
+export function restoreQuestionAnswers(): AnswerMap {
+  try {
+    return textOnly(JSON.parse(localStorage.getItem(answerStorageKey) ?? "{}"));
+  } catch {
+    return {};
+  }
+}
+
 /** Edited question answers, keyed by `userInputDraftKey`; suggested answers are not stored. */
-export const usePendingUserInputAnswers = create<
-  Record<string, Record<string, PendingUserInputDraftAnswer>>
->(() => ({}));
+export const usePendingUserInputAnswers =
+  create<Record<string, Record<string, PendingUserInputDraftAnswer>>>(restoreQuestionAnswers);
+usePendingUserInputAnswers.subscribe((answers) => {
+  try {
+    const stored = textOnly(answers);
+    if (Object.keys(stored).length) localStorage.setItem(answerStorageKey, JSON.stringify(stored));
+    else localStorage.removeItem(answerStorageKey);
+  } catch {
+    /* Storage can be unavailable. Keep the current in-memory edit. */
+  }
+});
 export const usePendingUserInputQuestionIndex = create<Record<string, number>>(() => ({}));
 
 export function questionAttachmentDraftPrefix(

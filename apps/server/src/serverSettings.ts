@@ -84,6 +84,33 @@ const encodeServerSettings = Schema.encodeEffect(ServerSettings);
 const encodeServerSettingsJson = Schema.encodeUnknownEffect(fromJsonStringPretty(ServerSettings));
 const decodeServerSettings = Schema.decodeUnknownEffect(ServerSettings);
 
+// Preserve only the retired v1.2.10 settings on disk for rollback. Never expose
+// them through the current settings API or restore a removed provider instance.
+const rollbackFields = Schema.decodeUnknownOption(Schema.Struct({
+  providerFallbackEnabled: Schema.optionalKey(Schema.Boolean),
+  providerFallbackChains: Schema.optionalKey(Schema.Record(ProviderInstanceId, Schema.Array(ProviderInstanceId))),
+  providerInstances: Schema.optionalKey(Schema.Record(ProviderInstanceId, Schema.Struct({
+    driver: Schema.String,
+    billingMode: Schema.optionalKey(Schema.Literals(["subscription", "metered"])),
+  }))),
+}));
+
+function retainRollbackFields(encoded: string, stored: unknown): string {
+  const old = rollbackFields(stored);
+  if (old._tag === "None") return encoded;
+  const { providerInstances, ...legacy } = old.value;
+  const data = JSON.parse(encoded);
+  let changed = Object.keys(legacy).length > 0;
+  for (const [id, instance] of Object.entries(providerInstances ?? {})) {
+    if (instance.billingMode && Object.hasOwn(data.providerInstances ?? {}, id) &&
+        data.providerInstances[id].driver === instance.driver) {
+      data.providerInstances[id].billingMode = instance.billingMode;
+      changed = true;
+    }
+  }
+  return changed ? JSON.stringify({ ...data, ...legacy }, null, 2) : encoded;
+}
+
 const textEncoder = new TextEncoder();
 const textDecoder = new TextDecoder();
 
@@ -800,7 +827,7 @@ const make = Effect.gen(function* () {
     ),
   );
 
-  // The file before this write, parsed; only read when policy defaults need it.
+  // The file before this write, parsed; used for policy defaults and rollback compatibility.
   const readStoredSettings = Effect.gen(function* () {
     if (!(yield* readConfigExists)) return undefined;
     const parsed = decodeSettingsFileJsonExit(yield* readRawConfig);
@@ -810,17 +837,18 @@ const make = Effect.gen(function* () {
   const writeSettingsAtomically = Effect.fnUntraced(
     function* (settings: ServerSettings) {
       const stripped = stripDefaultServerSettings(settings, managed.defaults) ?? {};
+      const stored = yield* readStoredSettings;
       const sparseSettingsJson = yield* encodeServerSettingsJson(
         managed.keepStored === undefined
           ? stripped
-          : managed.keepStored(stripped, settings, yield* readStoredSettings, (key) =>
+          : managed.keepStored(stripped, settings, stored, (key) =>
               ATOMIC_SETTINGS_KEYS.has(key),
             ),
       );
 
       return yield* writeFileStringAtomically({
         filePath: settingsPath,
-        contents: `${sparseSettingsJson}\n`,
+        contents: `${retainRollbackFields(sparseSettingsJson, stored)}\n`,
       }).pipe(
         Effect.provideService(FileSystem.FileSystem, fs),
         Effect.provideService(Path.Path, pathService),

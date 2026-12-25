@@ -198,6 +198,33 @@ export function collectArtifactCandidates(
   }
   return candidates;
 }
+
+export interface ArtifactReferences {
+  threadId: string;
+  cwd: string;
+  candidates: ReferenceCandidate[];
+  commandRoots: Set<string>;
+}
+
+export function collectArtifactReferences(
+  target: ArtifactReferences,
+  records: readonly ArtifactRecord[],
+  attachmentsDir: string,
+  homeDir: string,
+): void {
+  for (const candidate of collectArtifactCandidates(records, attachmentsDir)) {
+    target.candidates.push(candidate);
+  }
+  for (const row of records) {
+    if (row.payload.type !== "command_execution" && row.payload.type !== "dynamic_tool") continue;
+    for (const directory of commandDirectories(row.payload.input, row.cwd, homeDir)) {
+      for (const root of artifactParentRoots(directory, homeDir)) {
+        if (target.commandRoots.size >= 50) break;
+        target.commandRoots.add(root);
+      }
+    }
+  }
+}
 /** Parse literal cd operands only; never execute shell text or expand variables/substitutions. */
 export function commandDirectories(input: unknown, cwd: string, homeDir: string): string[] {
   const directories: string[] = [];
@@ -250,7 +277,23 @@ export async function resolveArtifactCandidates(
   attachmentsDir: string,
   options: { homeDir: string; isFile: (path: string) => Promise<boolean> },
 ): Promise<ArtifactCandidate[]> {
-  const raw = collectArtifactCandidates(records, attachmentsDir);
+  const sources = new Map<string, ArtifactReferences>();
+  for (const row of records) {
+    let source = sources.get(row.threadId);
+    if (!source) {
+      source = { threadId: row.threadId, cwd: row.cwd, candidates: [], commandRoots: new Set() };
+      sources.set(row.threadId, source);
+    }
+    collectArtifactReferences(source, [row], attachmentsDir, options.homeDir);
+  }
+  return resolveCollectedArtifactCandidates([...sources.values()], options);
+}
+
+export async function resolveCollectedArtifactCandidates(
+  sources: readonly ArtifactReferences[],
+  options: { homeDir: string; isFile: (path: string) => Promise<boolean>; signal?: AbortSignal },
+): Promise<ArtifactCandidate[]> {
+  const raw = sources.flatMap((source) => source.candidates);
   const roots = new Map<string, Set<string>>();
   const rootsFor = (threadId: string) => {
     let set = roots.get(threadId);
@@ -268,13 +311,14 @@ export async function resolveArtifactCandidates(
     }
   };
   // Reserve cwd first, then command roots, then validated absolute artifact roots.
-  for (const row of records)
-    if (NodePath.isAbsolute(row.cwd) && rootsFor(row.threadId).size < 50)
-      rootsFor(row.threadId).add(NodePath.resolve(row.cwd));
-  for (const row of records)
-    if (row.payload.type === "command_execution" || row.payload.type === "dynamic_tool")
-      for (const directory of commandDirectories(row.payload.input, row.cwd, options.homeDir))
-        addRoots(row.threadId, directory);
+  for (const source of sources) {
+    const roots = rootsFor(source.threadId);
+    if (NodePath.isAbsolute(source.cwd)) roots.add(NodePath.resolve(source.cwd));
+    for (const root of source.commandRoots) {
+      if (roots.size >= 50) break;
+      roots.add(root);
+    }
+  }
   const checked = new Map<string, Promise<boolean>>();
   const exists = (path: string) => {
     let check = checked.get(path);
@@ -294,6 +338,7 @@ export async function resolveArtifactCandidates(
     return decoded.startsWith("~/") ? options.homeDir + decoded.slice(1) : decoded;
   };
   for (const candidate of raw) {
+    options.signal?.throwIfAborted();
     const reference = expanded(candidate.reference);
     const path =
       candidate.source === "attachment"
@@ -304,12 +349,14 @@ export async function resolveArtifactCandidates(
   }
   const resolved: ArtifactCandidate[] = [];
   for (const { reference: value, cwd, ...candidate } of raw) {
+    options.signal?.throwIfAborted();
     const reference = expanded(value);
     const bases = NodePath.isAbsolute(reference)
       ? [cwd]
       : [...rootsFor(candidate.threadId)].slice(0, 50);
     const matches = new Set<string>();
     for (const base of bases) {
+      options.signal?.throwIfAborted();
       // Structured attachments retain their existing extension policy.
       const path =
         candidate.source === "attachment" && NodePath.isAbsolute(reference)

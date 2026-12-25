@@ -111,6 +111,7 @@ const decodeServerConfig = Schema.decodeUnknownSync(ServerConfig);
 const makeServerConfig = (
   providers: ReadonlyArray<unknown>,
   supportsIssues = false,
+  settings: Record<string, unknown> = {},
 ): ServerConfig => ({
   ...decodeServerConfig({
     environment: {
@@ -130,7 +131,7 @@ const makeServerConfig = (
       otlpTracesEnabled: false,
       otlpMetricsEnabled: false,
     },
-    settings: {},
+    settings,
     threadSnapshotPagination: true,
     threadResumeCompletionMarker: true,
     shellResumeCompletionMarker: true,
@@ -232,10 +233,12 @@ function run(
 export interface FakeThread {
   /** Makes this a side chat of that thread. */
   readonly sideChatOf?: ThreadId;
+  readonly delegatedFrom?: OrchestrationV2ThreadShell["delegatedFrom"];
   /** Makes this a subagent the provider started under that thread, which takes no messages. */
   readonly providerSubagentOf?: ThreadId;
   /** Makes this an older settled thread the shell leaves out; only its family read returns it. */
   readonly olderSettled?: true;
+  readonly settled?: true;
   readonly id: ThreadId;
   readonly title: string;
   /** Defaults to GPT-5.4 on Codex. */
@@ -247,6 +250,18 @@ export interface FakeThread {
   readonly runs: ReadonlyArray<OrchestrationV2Run>;
   readonly items: ReadonlyArray<OrchestrationV2TurnItem>;
   readonly runtimeRequests?: OrchestrationV2ThreadProjection["runtimeRequests"];
+  readonly subagents?: OrchestrationV2ThreadProjection["subagents"];
+  readonly plans?: OrchestrationV2ThreadProjection["plans"];
+  /** Puts the thread in an extra project instead of the default one. */
+  readonly projectId?: ProjectId;
+  /** Overrides the shell's created/updated time (defaults to a fixed date in March). */
+  readonly at?: string;
+  /** Overrides the shell status, e.g. "running" for work still in progress. */
+  readonly status?: OrchestrationV2ThreadShell["status"];
+  readonly pendingRuntimeRequest?: OrchestrationV2ThreadShell["pendingRuntimeRequest"];
+  readonly scheduledTaskId?: OrchestrationV2ThreadShell["scheduledTaskId"];
+  readonly unseenScheduledResults?: OrchestrationV2ThreadShell["unseenScheduledResults"];
+  readonly latestVisibleMessage?: OrchestrationV2ThreadShell["latestVisibleMessage"];
 }
 
 /** A thread of `turns` user prompts, each answered in markdown with a list and inline code. */
@@ -322,9 +337,10 @@ const parentOf = (thread: FakeThread) => thread.sideChatOf ?? thread.providerSub
 function shellOf(thread: FakeThread): OrchestrationV2ThreadShell {
   const latest = thread.runs.at(-1);
   const modelSelection = thread.modelSelection ?? MODEL;
+  const at = thread.at ? DateTime.makeUnsafe(thread.at) : AT;
   return {
     id: thread.id,
-    projectId: PROJECT_ID,
+    projectId: thread.projectId ?? PROJECT_ID,
     title: thread.title,
     providerInstanceId: modelSelection.instanceId,
     modelSelection,
@@ -342,23 +358,28 @@ function shellOf(thread: FakeThread): OrchestrationV2ThreadShell {
       ...(thread.sideChatOf ? { sideChat: true } : {}),
     },
     forkedFrom: null,
+    ...(thread.delegatedFrom === undefined ? {} : { delegatedFrom: thread.delegatedFrom }),
     createdBy: thread.providerSubagentOf ? "agent" : "user",
+    ...(thread.scheduledTaskId === undefined ? {} : { scheduledTaskId: thread.scheduledTaskId }),
+    ...(thread.unseenScheduledResults === undefined
+      ? {}
+      : { unseenScheduledResults: thread.unseenScheduledResults }),
     creationSource: thread.providerSubagentOf ? "provider" : "web",
     latestRunId: latest?.id ?? null,
-    activeRunId: null,
+    activeRunId: thread.status === "running" ? (latest?.id ?? null) : null,
     // Idle reads as waiting on the user, which shows a per-second duration in the sidebar.
-    status: latest ? "completed" : "idle",
-    pendingRuntimeRequest: null,
-    latestVisibleMessage: null,
-    latestUserMessageAt: AT,
+    status: thread.status ?? (latest ? "completed" : "idle"),
+    pendingRuntimeRequest: thread.pendingRuntimeRequest ?? null,
+    latestVisibleMessage: thread.latestVisibleMessage ?? null,
+    latestUserMessageAt: at,
     hasActionableProposedPlan: false,
     itemCount: thread.items.length,
     visibleItemCount: thread.items.length,
-    createdAt: AT,
-    updatedAt: AT,
+    createdAt: at,
+    updatedAt: at,
     archivedAt: null,
-    settledOverride: thread.olderSettled ? "settled" : null,
-    settledAt: thread.olderSettled ? AT : null,
+    settledOverride: thread.olderSettled || thread.settled ? "settled" : null,
+    settledAt: thread.olderSettled || thread.settled ? AT : null,
     lastVisitedAt: AT,
     deletedAt: null,
   };
@@ -402,13 +423,13 @@ function projectionOf(thread: FakeThread): OrchestrationV2ThreadProjection {
     runs: [...thread.runs],
     attempts: [],
     nodes: [],
-    subagents: [],
+    subagents: [...(thread.subagents ?? [])],
     providerSessions: [],
     providerThreads: [...(thread.providerThreads ?? [])],
     providerTurns: [],
     runtimeRequests: [...(thread.runtimeRequests ?? [])],
     messages: [],
-    plans: [],
+    plans: [...(thread.plans ?? [])],
     turnItems: [...thread.items],
     checkpointScopes: [],
     checkpoints: [],
@@ -459,6 +480,25 @@ const handlers: Record<string, (input: never) => unknown> = {
     Effect.suspend(() => {
       dispatched.push(command);
       if (acceptCommands && !holdCommand(command)) {
+        // A created thread (the workbench creates a Bot's own conversation this way) shows up in
+        // the shell, as the server's event would make it.
+        if (command.type === "thread.create" && shellSubscriber !== null) {
+          const created: FakeThread = {
+            id: command.threadId,
+            title: command.title,
+            projectId: command.projectId,
+            runs: [],
+            items: [],
+          };
+          threads = [...threads, created];
+          sequence += 1;
+          return Queue.offer(shellSubscriber, {
+            kind: "thread.updated",
+            sequence,
+            location: "active",
+            thread: shellOf(created),
+          }).pipe(Effect.as({ sequence }));
+        }
         if (command.type !== "thread.fork" || !command.sideChat || shellSubscriber === null)
           return Effect.succeed({ sequence: sequence + 1 });
         const fork: FakeThread = {
@@ -614,6 +654,8 @@ export function installFakeEnvironment(
     /** Commands left unanswered even when accepting, until `rejectPendingCommand`. */
     readonly holdCommand?: (command: OrchestrationV2Command) => boolean;
     readonly providers?: ReadonlyArray<unknown>;
+    /** Saved server settings, such as model favorites, as the server reports them. */
+    readonly serverSettings?: Record<string, unknown>;
   },
 ): Disposable {
   threads = fixtures;
@@ -621,6 +663,7 @@ export function installFakeEnvironment(
     ...makeServerConfig(
       options?.providers ?? [CODEX_PROVIDER],
       fixtures.some((thread) => (thread.issues?.length ?? 0) > 0),
+      options?.serverSettings,
     ),
     keybindings: options?.keybindings ?? DEFAULT_RESOLVED_KEYBINDINGS,
   };
@@ -715,6 +758,28 @@ export function answerRpc(method: string, handler: (input: never) => unknown): D
       else delete handlers[method];
     },
   };
+}
+
+export function isThreadSubscribed(threadId: ThreadId): boolean {
+  return threadSubscribers.has(threadId);
+}
+
+export async function emitThreadShell(thread: FakeThread): Promise<void> {
+  if (!shellSubscriber) throw new Error("No shell subscription");
+  threads = [...threads.filter((item) => item.id !== thread.id), thread];
+  await Effect.runPromise(
+    Queue.offer(shellSubscriber, {
+      kind: "thread.updated",
+      sequence: ++sequence,
+      location: "active",
+      thread: shellOf(thread),
+    }),
+  );
+}
+
+export async function emitTerminalMetadata(event: TerminalMetadataStreamEvent): Promise<void> {
+  if (!terminalMetadataSubscriber) throw new Error("No terminal metadata subscription");
+  await Effect.runPromise(Queue.offer(terminalMetadataSubscriber, event));
 }
 
 /** Delivers one domain event, such as a run or turn-item update, to the thread's subscription. */

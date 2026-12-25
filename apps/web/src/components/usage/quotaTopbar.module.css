@@ -230,7 +230,9 @@
 }
 .quota-track i {
   display: block;
+  width: 100%;
   height: 100%;
+  transform-origin: left;
   background: var(--foreground);
 }
 .quota-pick {
@@ -536,8 +538,8 @@
     font-size: 12px;
     font-weight: 550;
     transition:
-      background 160ms,
-      transform 180ms var(--apple-spring, cubic-bezier(0.3, 0.7, 0.2, 1));
+      background var(--motion-swap),
+      transform var(--motion-exit) var(--motion-ease-standard);
   }
   .quota-chip:hover {
     background: var(--apple-fill);
@@ -582,11 +584,7 @@
     );
   }
   .quota-ring[data-remaining][data-apple-low] {
-    background: conic-gradient(
-      from 0deg,
-      #ff9500 var(--quota-progress),
-      var(--apple-fill-hover) 0
-    );
+    background: conic-gradient(from 0deg, #ff9500 var(--quota-progress), var(--apple-fill-hover) 0);
   }
   .quota-panel-heading {
     margin-bottom: 10px;
@@ -614,8 +612,8 @@
     white-space: nowrap;
     cursor: pointer;
     transition:
-      background 180ms,
-      transform 160ms var(--apple-spring, cubic-bezier(0.3, 0.7, 0.2, 1));
+      background var(--motion-exit),
+      transform var(--motion-swap) var(--motion-ease-standard);
   }
   .quota-done-btn:hover {
     background: var(--apple-fill-hover);
@@ -626,16 +624,22 @@
   .quota-account {
     padding: 10px 8px;
     border-radius: 12px;
-    transition: background 180ms;
-  }
-  .quota-account[data-focused] {
-    background: color-mix(in srgb, var(--primary) 10%, transparent);
+    transition: background var(--motion-exit);
   }
   .quota-account + .quota-account {
     margin-top: 4px;
     border-top: 0.5px solid var(--apple-hair);
     border-radius: 0;
     padding-top: 12px;
+  }
+  /* The chosen account matches its topbar chip: the same quiet grey fill, a whole rounded card,
+     no dividers touching it. A tinted wash fought the green bars and read as a warning. */
+  .quota-account[data-focused],
+  .quota-account + .quota-account[data-focused] {
+    background: var(--apple-fill);
+    border-top-color: transparent;
+    border-radius: 12px;
+    padding-top: 10px;
   }
   .quota-account[data-focused] + .quota-account {
     border-top-color: transparent;
@@ -715,7 +719,7 @@
   .quota-track i {
     border-radius: 999px;
     background: #1d8a3f;
-    transition: width 460ms var(--apple-spring, cubic-bezier(0.3, 0.7, 0.2, 1));
+    transition: scale var(--motion-expand) var(--motion-ease-standard);
   }
   .quota-track i[data-low] {
     background: #c25400;
@@ -769,11 +773,7 @@
     color: #ff9f0a;
   }
   .quota-ring[data-remaining][data-apple-low] {
-    background: conic-gradient(
-      from 0deg,
-      #ff9f0a var(--quota-progress),
-      var(--apple-fill-hover) 0
-    );
+    background: conic-gradient(from 0deg, #ff9f0a var(--quota-progress), var(--apple-fill-hover) 0);
   }
   .quota-track i {
     background: #30d158;
@@ -867,4 +867,300 @@
   color: var(--muted-foreground);
   font-weight: 400;
   white-space: nowrap;
+}
+/* Organization: what Bots spent, beside the rings and inside the popover. */
+.quota-bots-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin-left: 2px;
+  padding: 6px 8px;
+  border: 0;
+  border-left: 1px solid var(--border);
+  border-radius: 0 var(--control-radius) var(--control-radius) 0;
+  background: transparent;
+  color: var(--stardust-accent, var(--primary));
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.quota-bots-chip:hover,
+.quota-bots-chip:focus-visible {
+  background: var(--accent);
+}
+.quota-bots-chip svg {
+  width: 12px;
+  height: 12px;
+}
+.quota-bots {
+  margin-top: 8px;
+  border-top: 1px solid var(--border);
+  padding-top: 2px;
+}
+.quota-bots-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  min-height: 32px;
+  padding: 4px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--foreground);
+  font: inherit;
+  font-size: 12.5px;
+  text-align: left;
+  cursor: pointer;
+}
+.quota-bots-head:hover,
+.quota-bots-head:focus-visible {
+  background: var(--accent);
+}
+.quota-bots-head:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 1px;
+}
+.quota-bots-chevron {
+  width: 13px;
+  height: 13px;
+  flex: none;
+  color: var(--muted-foreground);
+  transition: transform var(--motion-swap);
+}
+.quota-bots-head[aria-expanded="true"] .quota-bots-chevron {
+  transform: rotate(90deg);
+}
+.quota-bots-title {
+  flex: 1;
+  min-width: 0;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.quota-bots-total {
+  flex: none;
+  color: var(--muted-foreground);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.quota-bots-body {
+  padding: 2px 4px 8px 23px;
+}
+.quota-bots-rows {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: 12.5px;
+  color: var(--foreground);
+}
+.quota-bots-rows li {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+}
+.quota-bots-rows li span:last-child {
+  color: var(--muted-foreground);
+  font-variant-numeric: tabular-nums;
+}
+.quota-bots-budget {
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  align-items: center;
+  gap: 10px;
+  margin-top: 8px;
+  font-size: 12.5px;
+  color: var(--foreground);
+}
+.quota-bots-budget span:last-child {
+  color: var(--muted-foreground);
+  font-variant-numeric: tabular-nums;
+}
+.quota-bots-bar {
+  position: relative;
+  height: 5px;
+  border-radius: 999px;
+  background: var(--muted);
+  overflow: hidden;
+}
+.quota-bots-bar i {
+  position: absolute;
+  inset: 0 auto 0 0;
+  border-radius: inherit;
+  background: var(--stardust-accent, var(--primary));
+}
+.quota-bots-bar i[data-low] {
+  background: var(--warning);
+}
+/* The settings area: one switch per row, hints on hover. */
+.quota-rules {
+  display: flex;
+  flex-direction: column;
+  margin-top: 4px;
+  border-top: 1px solid var(--border);
+  padding-top: 4px;
+}
+.quota-rule {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 32px;
+  padding: 4px;
+  border-radius: 8px;
+  font-size: 12.5px;
+  color: var(--foreground);
+  cursor: pointer;
+}
+.quota-rule:hover {
+  background: var(--accent);
+}
+:global(html:is([data-theme-id="apple"], [data-theme-id="stardust"])) {
+  .quota-bots,
+  .quota-rules {
+    border-top: 0.5px solid var(--apple-hair);
+  }
+  .quota-bots-head:hover,
+  .quota-bots-head:focus-visible,
+  .quota-rule:hover {
+    background: var(--apple-fill);
+  }
+  .quota-bots-bar {
+    background: var(--apple-fill);
+  }
+}
+
+/* The workbench follows one login. Reserve space for the reading before truncating the name. */
+.quota-topbar[data-variant="workdesk"] {
+  width: fit-content;
+  max-width: 100%;
+  padding: 2px 3px;
+  gap: 0;
+  overflow: hidden;
+}
+:global(html:root) .quota-topbar[data-variant="workdesk"][data-quota-topbar] {
+  height: 32px;
+  min-height: 32px;
+  padding: 1px 4px;
+}
+.quota-topbar[data-variant="workdesk"][data-has-chips] > button[data-slot="popover-trigger"] {
+  display: none;
+}
+.quota-topbar[data-variant="workdesk"] .quota-chips {
+  flex: 1 1 auto;
+  min-width: 0;
+  gap: 0;
+}
+.quota-topbar[data-variant="workdesk"] .quota-chip {
+  display: flex;
+  min-width: 0;
+  width: 100%;
+  justify-content: center;
+  gap: 6px;
+  padding: 2px 5px 2px 2px;
+  overflow: hidden;
+}
+.quota-topbar[data-variant="workdesk"] .quota-chip-name {
+  display: block;
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 8.5rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+}
+.workdesk-remaining {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 3px;
+  flex: none;
+  font-size: 11px;
+  color: var(--muted-foreground);
+  font-variant-numeric: tabular-nums;
+}
+.workdesk-remaining b {
+  font-size: 12px;
+  font-weight: 600;
+}
+[data-low] .workdesk-remaining b {
+  color: light-dark(#ad5700, #ffbe71);
+}
+:global(html:root) .workdesk-popup[data-liquid-quota-popup][data-slot="popover-popup"] {
+  width: min(290px, calc(100vw - 28px));
+  border-radius: 17px;
+  font-size: 13px;
+}
+.workdesk-detail {
+  min-width: 0;
+  font-size: 13px;
+}
+.workdesk-windows {
+  display: grid;
+  gap: 15px;
+  max-height: min(310px, calc(var(--available-height, 600px) - 160px));
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  margin: 14px 0;
+}
+.workdesk-track {
+  width: 100%;
+  height: 5px;
+  margin: 5px 0;
+  border-radius: 6px;
+  background: rgb(130 130 150 / 17%);
+}
+.workdesk-track i {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: light-dark(#9282dd, #b19cf8);
+}
+.workdesk-track[data-low] i {
+  background: var(--lg-attention, #ed9428);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .workdesk-track i {
+    transition: width 230ms ease-out;
+  }
+}
+.quota-topbar[data-variant="workdesk"] .quota-chip[data-current] {
+  background: transparent;
+  box-shadow: none;
+}
+.quota-ring[data-small] {
+  width: 20px;
+  height: 20px;
+  padding: 1.5px;
+}
+.quota-ring[data-small] > span {
+  padding: 2px;
+}
+/* The workbench capsule's rings are grey until the quota runs low (DESIGN.md 颜色), then amber. */
+:global(html:is([data-theme-id="apple"], [data-theme-id="stardust"]))
+  .quota-topbar[data-variant="workdesk"]
+  .quota-ring[data-small][data-remaining],
+.quota-topbar[data-variant="workdesk"] .quota-ring[data-small] {
+  background: conic-gradient(
+    from 0deg,
+    color-mix(in srgb, var(--foreground) 42%, transparent) var(--quota-progress),
+    rgb(120 120 128 / 0.16) 0
+  );
+}
+:global(html:is([data-theme-id="apple"], [data-theme-id="stardust"]))
+  .quota-topbar[data-variant="workdesk"]
+  .quota-chip[data-low]
+  .quota-ring[data-small][data-remaining],
+.quota-topbar[data-variant="workdesk"] .quota-chip[data-low] .quota-ring[data-small] {
+  background: conic-gradient(
+    from 0deg,
+    var(--lg-attention, var(--warning)) var(--quota-progress),
+    rgb(120 120 128 / 0.16) 0
+  );
 }

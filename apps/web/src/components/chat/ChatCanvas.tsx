@@ -1,49 +1,54 @@
-import { useLayoutEffect, useRef, useState, type ComponentProps, type CSSProperties } from "react";
+import type { ThreadDetailsCardSize } from "./threadDetailsCardLayout";
+import {
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ComponentProps,
+  type CSSProperties,
+} from "react";
 import { useStore } from "zustand";
 import { ChatCanvasContext } from "./ChatCanvasContext";
 import type { ChatCanvasPreview } from "./chatCanvasLayout";
 import {
   resolveChatCanvasModel,
   selectCanvasMeasurements,
+  type ChatCanvasMeasurements,
   type ChatCanvasStore,
 } from "./canvasStore";
 import { selectThreadPanelOpen, useRightPanelStore } from "../../rightPanelStore";
+import { useStableCallback } from "../../hooks/useStableCallback";
 import { observeResize } from "../../lib/observeResize";
 import type { ScopedThreadRef } from "@t3tools/contracts";
 
-function panelWidthTransitions(element: HTMLElement) {
-  const panels = element
-    .closest("[data-panel-animations]")
-    ?.querySelectorAll('[data-slot="sidebar-gap"], [data-preview-panel-mode="inline"]');
-  return Array.from(panels ?? []).flatMap((panel) =>
-    panel
-      .getAnimations()
-      .filter(
-        (animation): animation is CSSTransition =>
-          animation instanceof CSSTransition &&
-          animation.transitionProperty === "width" &&
-          animation.playState === "running",
-      ),
+// Decide inspector placement once for the destination width. The flex slots still move
+// continuously. Without this, the inspector can start a second slide mid-transition.
+function settledDeskWidth(canvas: HTMLElement, width: number): number {
+  const column = canvas.closest("[data-chat-column]");
+  const desk = column?.parentElement;
+  if (!desk?.hasAttribute("data-desk-window")) return width;
+  const shell = desk.closest<HTMLElement>('[data-panel-animations="true"]');
+  if (!shell || shell.hasAttribute("data-sidebar-drag-state")) return width;
+  const gap = shell.querySelector<HTMLElement>(
+    ':scope > [data-slot="sidebar"][data-side="left"] > [data-slot="sidebar-gap"]',
   );
-}
-
-// Sample only the layout panels; seeking unrelated transitions can change their lifecycle.
-function measureTransitionWidths(element: HTMLElement, transitions: CSSTransition[]) {
-  if (transitions.length === 0) return null;
-  const times = transitions.map((animation) => animation.currentTime);
-  // Opposite panel transitions can reach their widest points at different times.
-  for (const animation of transitions) {
-    const end = Number(animation.effect?.getComputedTiming().endTime ?? 0);
-    animation.currentTime = 0;
-    const startWidth = element.clientWidth;
-    animation.currentTime = end;
-    if (startWidth < element.clientWidth) animation.currentTime = 0;
+  let result = width;
+  if (gap && gap.getClientRects().length > 0) {
+    const target =
+      shell.dataset.sidebarState === "expanded"
+        ? Number.parseFloat(shell.style.getPropertyValue("--sidebar-width"))
+        : 0;
+    if (Number.isFinite(target)) result += gap.getBoundingClientRect().width - target;
   }
-  const narrowestWidth = element.clientWidth;
-  transitions.forEach((animation, index) => {
-    animation.currentTime = times[index] ?? null;
-  });
-  return { transitions, narrowestWidth };
+  const tools = desk.querySelector<HTMLElement>(
+    ':scope > [data-preview-panel-mode="inline"][data-preview-panel-maximized="false"]',
+  );
+  const surface = tools?.querySelector<HTMLElement>(":scope > [data-inline-panel-motion]");
+  if (tools && surface) {
+    const target = surface.dataset.inlinePanelMotion === "open" ? surface.offsetWidth : 0;
+    result += tools.getBoundingClientRect().width - target;
+  }
+  return Math.max(0, Math.round(result));
 }
 
 export function ChatCanvas({
@@ -52,6 +57,8 @@ export function ChatCanvas({
   preview,
   composerOverlayElement,
   detailsCardTopInset = 0,
+  detailsCardSize = null,
+  detailsCardSuppressed = false,
   rightPanelOpen,
   children,
   ...props
@@ -65,6 +72,10 @@ export function ChatCanvas({
   preview: ChatCanvasPreview | null;
   composerOverlayElement: HTMLElement | null;
   detailsCardTopInset?: number;
+  /** The details card's width and edge gap when not the default (the workbench's light card). */
+  detailsCardSize?: ThreadDetailsCardSize | null;
+  /** The workbench's right card has nothing to show: its width goes back to the conversation. */
+  detailsCardSuppressed?: boolean;
 }) {
   const elementRef = useRef<HTMLDivElement | null>(null);
   const widthProbeRef = useRef<HTMLDivElement | null>(null);
@@ -72,6 +83,10 @@ export function ChatCanvas({
   const [timelineElement, registerTimeline] = useState<HTMLElement | null>(null);
   const measurements = useStore(store, (state) => selectCanvasMeasurements(state, rightPanelOpen));
   const detailsCardMeasurement = useStore(store, (state) => state.detailsCardMeasurement);
+  const docked = detailsCardSize?.gap === 0 && !preview;
+  const publishMeasurements = useStableCallback((next: ChatCanvasMeasurements) => {
+    store.getState().setMeasurements(next, rightPanelOpen);
+  });
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- observes canvas, find bar and timeline resizes and writes the measurements to the canvas store
   useLayoutEffect(() => {
     const element = elementRef.current;
@@ -80,96 +95,78 @@ export function ChatCanvas({
     if (!element || !probe || !htmlPreviewProbe) return;
     const findBar =
       detailsCardTopInset > 0 ? element.querySelector<HTMLElement>("[data-thread-find-bar]") : null;
-    let disposed = false;
-    // Seeking forces layout, so it runs once when a transition starts, not every frame.
-    let transitionWidths: ReturnType<typeof measureTransitionWidths> = null;
     const measure = () => {
-      const width = element.clientWidth;
-      const transitions = panelWidthTransitions(element);
-      if (
-        transitions.length !== (transitionWidths?.transitions.length ?? 0) ||
-        transitions.some((animation, index) => animation !== transitionWidths?.transitions[index])
-      ) {
-        const settling = measureTransitionWidths(element, transitions);
-        if (settling && transitionWidths) {
-          settling.narrowestWidth = Math.min(
-            settling.narrowestWidth,
-            transitionWidths.narrowestWidth,
-          );
-        }
-        transitionWidths = settling;
-        // The last resize can arrive while the transitions still count as running.
-        if (settling) {
-          void Promise.allSettled(settling.transitions.map((animation) => animation.finished)).then(
-            () => {
-              if (disposed || transitionWidths !== settling) return;
-              measure();
-            },
-          );
-        }
-      }
       const canvasBounds = element.getBoundingClientRect();
+      const width = docked ? settledDeskWidth(element, canvasBounds.width) : element.clientWidth;
       const findBarBounds = findBar?.getBoundingClientRect();
       const styles = getComputedStyle(probe);
-      store.getState().setMeasurements(
-        {
-          findBar:
-            detailsCardTopInset > 0
-              ? {
-                  left: findBarBounds ? findBarBounds.left - canvasBounds.left : 0,
-                  right: findBarBounds ? findBarBounds.right - canvasBounds.left : 0,
-                  bottom: findBarBounds ? findBarBounds.bottom - canvasBounds.top : 0,
-                }
-              : null,
-          width,
-          narrowestWidth: transitionWidths?.narrowestWidth ?? width,
-          height: element.clientHeight,
-          padding: Number.parseFloat(styles.paddingLeft),
-          maxChatWidth: Number.parseFloat(styles.width),
-          maxHtmlPreviewWidth: Number.parseFloat(getComputedStyle(htmlPreviewProbe).width),
-          minChatWidth: Number.parseFloat(styles.minWidth),
-          composerHeight: composerOverlayElement?.getBoundingClientRect().height ?? 0,
-          timelineGutter: timelineElement
-            ? (timelineElement.offsetWidth - timelineElement.clientWidth) / 2
-            : 0,
-        },
-        rightPanelOpen,
-      );
+      publishMeasurements({
+        findBar:
+          detailsCardTopInset > 0
+            ? {
+                left: findBarBounds ? findBarBounds.left - canvasBounds.left : 0,
+                right: findBarBounds ? findBarBounds.right - canvasBounds.left : 0,
+                bottom: findBarBounds ? findBarBounds.bottom - canvasBounds.top : 0,
+              }
+            : null,
+        width,
+        narrowestWidth: width,
+        height: element.clientHeight,
+        padding: Number.parseFloat(styles.paddingLeft),
+        maxChatWidth: Number.parseFloat(styles.width),
+        maxHtmlPreviewWidth: Number.parseFloat(getComputedStyle(htmlPreviewProbe).width),
+        minChatWidth: Number.parseFloat(styles.minWidth),
+        composerHeight: composerOverlayElement?.getBoundingClientRect().height ?? 0,
+        timelineGutter: timelineElement
+          ? (timelineElement.offsetWidth - timelineElement.clientWidth) / 2
+          : 0,
+      });
     };
     measure();
     const observed: Element[] = [element, probe, htmlPreviewProbe];
     if (findBar) observed.push(findBar);
     if (composerOverlayElement) observed.push(composerOverlayElement);
     if (timelineElement) observed.push(timelineElement);
-    const stopObserving = observeResize(observed, measure);
-    return () => {
-      disposed = true;
-      stopObserving();
-    };
-  }, [store, composerOverlayElement, timelineElement, detailsCardTopInset, rightPanelOpen]);
+    return observeResize(observed, measure);
+  }, [publishMeasurements, composerOverlayElement, timelineElement, detailsCardTopInset, docked]);
   const detailsCardInlineOpen = useRightPanelStore((state) =>
-    threadRef === null
+    threadRef === null || detailsCardSuppressed
       ? false
       : selectThreadPanelOpen(state.threadPanelVisibilityByThreadKey, threadRef, "inline"),
   );
-  const model = resolveChatCanvasModel({
+  const measureDetailsCard = store.getState().measureDetailsCard;
+  const { model, context } = useMemo(() => {
+    const model = resolveChatCanvasModel({
+      measurements,
+      detailsCardMeasurement,
+      threadRef,
+      preview,
+      detailsCardInlineOpen,
+      detailsCardSize,
+    });
+    return {
+      model,
+      context: {
+        container: model.container,
+        lane: model.lane,
+        layout: model.layout,
+        previewKey: preview?.key ?? null,
+        registerTimeline,
+        measureDetailsCard,
+        detailsCardTopInset: model.detailsCardTopInset,
+        preferredDetailsCard: model.preferredDetailsCard,
+        detailsCardPlacement: model.detailsCardPlacement,
+      },
+    };
+  }, [
     measurements,
     detailsCardMeasurement,
     threadRef,
     preview,
     detailsCardInlineOpen,
-  });
-  const context = {
-    container: model.container,
-    lane: model.lane,
-    layout: model.layout,
-    previewKey: preview?.key ?? null,
-    registerTimeline,
-    measureDetailsCard: store.getState().measureDetailsCard,
-    detailsCardTopInset: model.detailsCardTopInset,
-    preferredDetailsCard: model.preferredDetailsCard,
-    detailsCardPlacement: model.detailsCardPlacement,
-  };
+    detailsCardSize,
+    measureDetailsCard,
+  ]);
   const { layout } = context;
   const htmlPreviewLane =
     layout.htmlPreview.width > layout.chat.width
@@ -194,6 +191,11 @@ export function ChatCanvas({
             ...(model.bannerMaxWidth === null
               ? {}
               : { "--chat-banner-max-width": `${model.bannerMaxWidth}px` }),
+            ...(detailsCardSize && model.detailsCardPlacement
+              ? {
+                  "--workdesk-inline-card-clearance": `${model.detailsCardPlacement.width + model.detailsCardPlacement.right + detailsCardSize.gap}px`,
+                }
+              : {}),
             ...htmlPreviewLane,
           } as CSSProperties
         }

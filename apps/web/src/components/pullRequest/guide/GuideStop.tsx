@@ -14,7 +14,7 @@ import {
   FileIcon,
   MessageCircleQuestionIcon,
   MessageSquareIcon,
-} from "lucide-react";
+} from "~/components/stardust-icons";
 import { T, useGT, useMessages, Var } from "gt-react";
 import type { ReactNode } from "react";
 

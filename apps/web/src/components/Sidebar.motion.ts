@@ -1,4 +1,6 @@
-const motionTiming = { duration: 150, easing: "ease-out" };
+import { MOTION } from "../lib/workbenchMotion";
+
+const motionTiming = { duration: MOTION.swap, easing: MOTION.ease.standard };
 const rowTravel = (height: number) => Math.min(height, 40);
 // Fades clone removed rows and animate clones and entries; intervening layout reads force reflows.
 const MAX_FADED_ROWS_PER_UPDATE = 40;

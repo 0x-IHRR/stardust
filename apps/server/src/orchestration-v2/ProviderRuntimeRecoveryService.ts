@@ -1,3 +1,5 @@
+import { ToolStore } from "../organization/OrganizationStore.ts";
+import { mayContinue } from "../organization/OrganizationRuntime.ts";
 import { resolveProjectSettings } from "@t3tools/shared/projectSettings";
 import {
   CommandId,
@@ -174,6 +176,7 @@ const cancelledItem = (
       };
 
 export const make = Effect.gen(function* () {
+  const organization = yield* ToolStore;
   const settings = yield* ServerSettings.ServerSettingsService;
   const projections = yield* ProjectionStore.ProjectionStoreV2;
   const eventSink = yield* EventSink.EventSinkV2;
@@ -437,19 +440,22 @@ export const make = Effect.gen(function* () {
         (run) => retryableMessageIds.has(run.userMessageId) && !stagedSharingRecovery(run),
       );
       // A staged sharing attempt has a durable rejection record and has not sent a prompt.
-      const unattendedRuns = unstartedRuns.filter((run) =>
-        stagedSharingRecovery(run)
-          ? trigger === "startup"
-          : continueAfterRestart &&
-            queuedMessages.some(
-              (message) =>
-                message.id === run.userMessageId &&
-                !retryableMessageIds.has(message.id) &&
-                message.notification === undefined &&
-                message.delegatedCompletion === undefined &&
-                (message.scheduledTaskId !== undefined || message.creationSource === "mcp"),
-            ),
-      );
+      const canResume = yield* mayContinue(organization, projection.thread.id);
+      const unattendedRuns = !canResume
+        ? []
+        : unstartedRuns.filter((run) =>
+            stagedSharingRecovery(run)
+              ? trigger === "startup"
+              : continueAfterRestart &&
+                queuedMessages.some(
+                  (message) =>
+                    message.id === run.userMessageId &&
+                    !retryableMessageIds.has(message.id) &&
+                    message.notification === undefined &&
+                    message.delegatedCompletion === undefined &&
+                    (message.scheduledTaskId !== undefined || message.creationSource === "mcp"),
+                ),
+          );
       const resentRuns: Array<OrchestrationV2ThreadProjection["runs"][number]> = [];
       const resends: Array<EffectOutbox.PendingOrchestrationEffectV2> = [];
       for (const run of unattendedRuns) {
@@ -1002,7 +1008,10 @@ export const make = Effect.gen(function* () {
         });
       }
       const continuationRun =
-        continueAfterRestart && trigger === "startup" && !unstartedRuns.some(stagedSharingRecovery)
+        canResume &&
+        continueAfterRestart &&
+        trigger === "startup" &&
+        !unstartedRuns.some(stagedSharingRecovery)
           ? restartContinuationRun(
               { ...projection, providerSessions: sessionsLiveAtStart(projection, stoppedThisPass) },
               now,
@@ -1222,7 +1231,7 @@ export const make = Effect.gen(function* () {
             yield* rewindUnacceptedRuns(projection),
             yield* DateTime.now,
           );
-          if (!run) return;
+          if (!run || !(yield* mayContinue(organization, threadId))) return;
           const commandId = CommandId.make(`command:restart-prepare:${run.id}`);
           yield* eventSink.writeWithEffects({
             commandId,

@@ -1,6 +1,11 @@
+import { isSpawnedThread } from "../components/workdesk/workdeskLogic";
+import { usePhoneShell } from "../components/workdesk/phoneContext";
 import { workspaceAreaProps } from "../lib/workspaceFocus";
 import { RefreshIcon } from "~/components/ui/refresh-icon";
-import { scopeProjectRef } from "@t3tools/client-runtime/environment";
+import { scopeProjectRef, scopeThreadRef } from "@t3tools/client-runtime/environment";
+import { useWorkdeskStore } from "../components/workdesk/workdeskStore";
+import { buildThreadRouteParams } from "../threadRoutes";
+import { useWorkbenchMode } from "../workbenchMode";
 import { createFileRoute, useRouter } from "@tanstack/react-router";
 import { T, useGT } from "gt-react";
 import { useEffect, useEffectEvent, useRef, useState } from "react";
@@ -45,6 +50,34 @@ function IndexDraftLanding() {
   const startedAttemptRef = useRef<number | null>(null);
   const [startState, setStartState] = useState({ failed: false, retryRequest: 0 });
 
+  // The workbench opens on the work item the user last had open (restart option A).
+  const phone = usePhoneShell();
+  const workbenchOrca = useWorkbenchMode((state) => phone || state.mode === "orca");
+  const lastItem = useWorkdeskStore((state) => state.lastItem);
+  const resumeThread =
+    phone && !lastItem
+      ? (threads.find((t) => !t.archivedAt && !t.deletedAt && !isSpawnedThread(t)) ?? null)
+      : workbenchOrca && lastItem
+        ? (threads.find(
+            (thread) =>
+              thread.environmentId === lastItem.environmentId &&
+              thread.id === lastItem.threadId &&
+              !thread.archivedAt &&
+              !thread.deletedAt,
+          ) ?? null)
+        : null;
+  const waitingForResume =
+    workbenchOrca && (phone || lastItem !== null) && resumeThread === null && !bootstrapped;
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- returns to the last work item once the shells that prove it still exists have loaded
+  useEffect(() => {
+    if (!resumeThread || !isStillOnIndex()) return;
+    void router.navigate({
+      to: "/$environmentId/$threadId",
+      params: buildThreadRouteParams(scopeThreadRef(resumeThread.environmentId, resumeThread.id)),
+      replace: true,
+    });
+  }, [resumeThread, router]);
+
   const mostRecentProject =
     sortScopedProjectsForSidebar(
       projects.filter((project) => project.archivedAt == null),
@@ -56,7 +89,13 @@ function IndexDraftLanding() {
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- starts a draft thread in the most recent project and navigates to it while still on the index
   useEffect(() => {
     // Starting a draft after the user has left would replace the page they picked.
-    if (mostRecentProject === null || startedAttemptRef.current === attempt || !isStillOnIndex()) {
+    if (
+      resumeThread !== null ||
+      waitingForResume ||
+      mostRecentProject === null ||
+      startedAttemptRef.current === attempt ||
+      !isStillOnIndex()
+    ) {
       return;
     }
     const projectRef = scopeProjectRef(mostRecentProject.environmentId, mostRecentProject.id);
@@ -73,8 +112,9 @@ function IndexDraftLanding() {
       .catch(() => {
         setStartState((state) => ({ ...state, failed: true }));
       });
-  }, [attempt, handleNewThread, mostRecentProject]);
+  }, [attempt, handleNewThread, mostRecentProject, resumeThread, waitingForResume]);
 
+  if (resumeThread !== null || waitingForResume) return null;
   if (mostRecentProject !== null) {
     return startState.failed ? (
       <DraftStartError

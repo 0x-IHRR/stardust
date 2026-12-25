@@ -343,3 +343,104 @@ it("keeps the touch keyboard down while choosing a provider", async () => {
   await expect.element(page.getByRole("option", { name: /Claude model/ })).toBeVisible();
   await expect.element(search).not.toHaveFocus();
 });
+
+it("keeps 自动 out of the picker card and still marks the chip while the setting routes", async () => {
+  const instanceId = ProviderInstanceId.make("claudeAgent");
+  const entries = deriveProviderInstanceEntries([
+    {
+      instanceId,
+      driver: ProviderDriverKind.make("claudeAgent"),
+      enabled: true,
+      installed: true,
+      version: null,
+      status: "ready",
+      auth: { status: "authenticated" },
+      checkedAt: "2026-01-01T00:00:00.000Z",
+      models: [],
+      slashCommands: [],
+      skills: [],
+    },
+  ]);
+  const options = new Map([
+    [
+      instanceId,
+      [
+        { slug: "claude-opus-5-5", name: "Opus 5.5" },
+        { slug: "claude-haiku-5-5", name: "Haiku 5.5" },
+      ],
+    ],
+  ]);
+  __setClientSettingsForTests({ ...DEFAULT_CLIENT_SETTINGS, autoModelRouting: true });
+  using _settings = {
+    [Symbol.dispose]: () => __setClientSettingsForTests(DEFAULT_CLIENT_SETTINGS),
+  };
+  await using screen = await render(
+    <ProviderModelPicker
+      environmentId={null}
+      activeInstanceId={instanceId}
+      model="claude-opus-5-5"
+      lockedProvider={null}
+      instanceEntries={entries}
+      modelOptionsByInstance={options}
+      isComposerOwned
+      onInstanceModelChange={() => {}}
+    />,
+  );
+  await expect
+    .element(screen.container.querySelector<HTMLElement>("[data-model-chip-middot]")!)
+    .toHaveTextContent("自动 · Opus 5.5");
+  await screen.container
+    .querySelector<HTMLElement>('[data-chat-provider-model-picker="true"]')!
+    .click();
+  await expect.element(page.getByPlaceholder("Search models...")).toBeVisible();
+  expect(document.querySelector("[data-auto-routing-row]")).toBeNull();
+  expect(page.getByRole("switch", { name: "自动按任务选模型" }).elements()).toHaveLength(0);
+  expect(document.body.textContent).not.toContain("用哪个账号");
+});
+
+it("allows native horizontal scrolling through many accounts without changing the selected model", async () => {
+  const entries = deriveProviderInstanceEntries(
+    Array.from({ length: 12 }, (_, i) => ({
+      instanceId: ProviderInstanceId.make("instance-" + i),
+      displayName: "Account " + i,
+      driver: ProviderDriverKind.make("codex"),
+      enabled: true,
+      installed: true,
+      version: null,
+      status: "ready" as const,
+      auth: { status: "authenticated" as const },
+      checkedAt: "2026-01-01T00:00:00.000Z",
+      models: [{ slug: "solo", name: "Solo", isCustom: false, capabilities: {} }],
+      slashCommands: [],
+      skills: [],
+    })),
+  );
+  const onChange = vi.fn();
+  await using screen = await render(
+    <ProviderModelPicker
+      environmentId={null}
+      activeInstanceId={entries[0]!.instanceId}
+      model="solo"
+      lockedProvider={null}
+      instanceEntries={entries}
+      modelOptionsByInstance={new Map(entries.map((entry) => [entry.instanceId, entry.models]))}
+      onInstanceModelChange={onChange}
+    />,
+  );
+  await screen.getByRole("button", { name: "Solo", exact: true }).click();
+  const strip = await vi.waitFor(() => {
+    const node = document.querySelector<HTMLElement>("[data-model-picker-sidebar]")!;
+    expect(node.scrollWidth).toBeGreaterThan(node.clientWidth);
+    return node;
+  });
+  const wheel = new WheelEvent("wheel", { deltaX: 128, bubbles: true, cancelable: true });
+  strip.dispatchEvent(wheel);
+  expect(wheel.defaultPrevented).toBe(false);
+  expect(getComputedStyle(strip).overflowX).toBe("auto");
+  strip.scrollBy({ left: 120, behavior: "instant" });
+  await vi.waitFor(() => expect(strip.scrollLeft).toBeGreaterThan(0));
+  await userEvent.click(document.querySelector<HTMLElement>('[data-v9-mp-page="next"]')!);
+  await vi.waitFor(() => expect(strip.scrollLeft).toBeGreaterThan(120));
+  expect(onChange).not.toHaveBeenCalled();
+  await userEvent.keyboard("{Escape}");
+});

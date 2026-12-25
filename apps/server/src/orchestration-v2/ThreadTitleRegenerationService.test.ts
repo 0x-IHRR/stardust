@@ -1,3 +1,4 @@
+import * as Organization from "../organization/OrganizationStore.ts";
 import { assert, describe, it, vi } from "@effect/vitest";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import {
@@ -114,6 +115,9 @@ function makeHarness(
       layerOrchestrator,
       layerThreadManagement,
       layerTitleRegeneration,
+      layerProjectedProjects,
+      Layer.mock(TextGeneration.TextGeneration)({ generateThreadTitle }),
+      layerServerSettings,
       layerOutbox,
       layerDatabase,
     ),
@@ -1012,4 +1016,73 @@ describe("ThreadTitleRegenerationService", () => {
       }).pipe(Effect.provide(harness.layer));
     }),
   );
+});
+
+it.effect(
+  "checks completed user goals at 4, then 6 more and ten minutes, and preserves a rename",
+  () => {
+    const harness = makeHarness({ generateTitle: () => Effect.succeed({ title: "设计海报" }) });
+    return Effect.gen(function* () {
+      const threads = yield* ThreadManagement.ThreadManagementService;
+      const threadId = yield* createThread({ command: "review:create", thread: "review:thread" });
+      const run = (n: number) => RunId.make("run" + n);
+      const add = (n: number) =>
+        recordRun({
+          threadId,
+          runId: run(n),
+          ordinal: n,
+          user: "现在改为设计海报" + n,
+          assistant: "好的",
+        });
+      const check = (n: number) => ThreadTitleRegeneration.reviewTitle(threadId, run(n));
+      const read = () => threads.getThreadRecords(threadId, []);
+      for (let i = 1; i <= 3; i++) yield* add(i);
+      yield* check(3);
+      assert.equal(harness.generateThreadTitle.mock.calls.length, 0);
+      const requestId = yield* armRegeneration({ command: "review:initial", threadId });
+      yield* threads.dispatch({
+        type: "thread.title.regeneration.complete",
+        threadId,
+        commandId: CommandId.make("review:finish"),
+        requestId,
+        title: "编写合同",
+        initialGeneration: true,
+      });
+      yield* check(3);
+      assert.equal(harness.generateThreadTitle.mock.calls.length, 0);
+      yield* add(4);
+      yield* check(4);
+      assert.equal((yield* read()).thread.title, "设计海报");
+      assert.equal(harness.generateThreadTitle.mock.calls.length, 1);
+      for (let i = 5; i <= 10; i++) yield* add(i);
+      yield* check(10);
+      assert.equal(harness.generateThreadTitle.mock.calls.length, 1);
+      yield* TestClock.adjust("10 minutes");
+      yield* check(10);
+      assert.equal(harness.generateThreadTitle.mock.calls.length, 2);
+      yield* threads.dispatch({
+        type: "thread.metadata.update",
+        threadId,
+        commandId: CommandId.make("manual"),
+        title: "固定标题",
+      });
+      yield* TestClock.adjust("10 minutes");
+      for (let i = 11; i <= 16; i++) yield* add(i);
+      yield* threads.dispatch({
+        type: "thread.title.regeneration.complete",
+        threadId,
+        requestId: CommandId.make("title-review:run10"),
+        commandId: CommandId.make("review:stale-result"),
+        title: "迟到的结果",
+        review: { runId: run(10), count: 10, expectedTitle: "设计海报", reserve: false },
+      });
+      yield* check(16);
+      assert.equal((yield* read()).thread.title, "固定标题");
+      assert.equal(harness.generateThreadTitle.mock.calls.length, 2);
+    }).pipe(Effect.provide(Layer.merge(harness.layer, Organization.layerMemory)));
+  },
+);
+it("keeps punctuation edits, similar wording and reversals", () => {
+  for (const title of ["修复登录", "修复 登录！", "修复登录页", "旧任务"])
+    assert.isFalse(ThreadTitleRegeneration.changedGoalTitle("修复登录", title, "旧任务"));
 });

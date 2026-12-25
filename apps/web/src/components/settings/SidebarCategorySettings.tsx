@@ -1,6 +1,6 @@
 import { randomUUID } from "~/lib/utils";
 import { useState } from "react";
-import { ArrowDownIcon, ArrowUpIcon, GripVerticalIcon, PlusIcon, XIcon } from "lucide-react";
+import { ArrowDownIcon, ArrowUpIcon, GripVerticalIcon, PlusIcon, XIcon } from "~/components/stardust-icons";
 import {
   scopedThreadKey,
   scopeProjectRef,

@@ -18,11 +18,15 @@ function readInjectedDesktopAppBranding(): DesktopAppBranding | null {
 }
 
 const injectedDesktopAppBranding = readInjectedDesktopAppBranding();
+export const isStardustBeta =
+  injectedDesktopAppBranding?.displayName === "星尘测试版" ||
+  injectedDesktopAppBranding?.displayName === "Stardust Beta";
 export const HOSTED_APP_CHANNEL: "latest" | "nightly" | null = null;
 export const HOSTED_APP_CHANNEL_LABEL = resolveHostedAppChannelLabel(HOSTED_APP_CHANNEL);
 const stardustNames = new Set(["Stardust", "星尘", "T3 Stardust", "T3 星尘版", "T3 Code"]);
 export function appBaseName(): string {
   if (platformProfile.isWindowsDesktop) return STARDUST_WINDOWS_BRAND.displayName;
+  if (isStardustBeta && injectedDesktopAppBranding) return injectedDesktopAppBranding.displayName;
   const name = injectedDesktopAppBranding?.baseName;
   return !name || stardustNames.has(name) ? uiText("Stardust") : name;
 }
@@ -42,6 +46,7 @@ export const APP_STAGE_LABEL = resolveReleaseStageLabel({
 export function appDisplayName(): string {
   if (platformProfile.isWindowsDesktop) return STARDUST_WINDOWS_BRAND.displayName;
   const injected = injectedDesktopAppBranding;
+  if (isStardustBeta && injected) return injected.displayName;
   return injected && APP_STAGE_LABEL === injected.stageLabel
     ? stardustNames.has(injected.displayName)
       ? appBaseName()

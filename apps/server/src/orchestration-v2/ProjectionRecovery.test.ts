@@ -1,3 +1,6 @@
+import * as NodeServices from "@effect/platform-node/NodeServices";
+import * as FileSystem from "effect/FileSystem";
+import * as Path from "effect/Path";
 import { assert, it } from "@effect/vitest";
 import {
   CommandId,
@@ -1728,4 +1731,52 @@ it.effect("startup ends the provider turn of a native child root it cancels", ()
       "a root startup recovery cancelled left its provider turn running",
     );
   }).pipe(Effect.provide(layerRecoveryTest)),
+);
+
+it.effect("reopens the child lineage and its pending question from disk", () =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem;
+    const path = yield* Path.Path;
+    const dir = yield* fs.makeTempDirectoryScoped({ prefix: "judge-reopen-" });
+    const open = () =>
+      ProjectionStore.layer.pipe(
+        Layer.provide(SqlitePersistence.layerFromPath(path.join(dir, "state.sqlite"))),
+      );
+    const id = RuntimeRequestId.make("pending-question");
+    const { parent, child } = yield* Effect.gen(function* () {
+      const store = yield* ProjectionStore.ProjectionStoreV2;
+      const parent = yield* createThread("chief");
+      const child = yield* createThread("child", {
+        lineage: { parentThreadId: parent, rootThreadId: parent, relationshipToParent: "subagent" },
+      });
+      const now = yield* DateTime.now;
+      yield* createRun(child, "running");
+      yield* store.apply({
+        id: EventId.make("event:judge-question"),
+        threadId: child,
+        occurredAt: now,
+        type: "runtime-request.updated",
+        payload: {
+          id,
+          nodeId: NodeId.make("node:question"),
+          providerTurnId: null,
+          nativeRequestRef: null,
+          kind: "user_input",
+          status: "pending",
+          responseCapability: { type: "message" },
+          createdAt: now,
+          resolvedAt: null,
+        },
+      });
+      return { parent, child };
+    }).pipe(Effect.provide(open()), Effect.scoped);
+    yield* Effect.gen(function* () {
+      const store = yield* ProjectionStore.ProjectionStoreV2;
+      const shell = yield* store.getThreadShell(child);
+      assert.equal(shell?.lineage.parentThreadId, parent);
+      assert.equal(shell?.pendingRuntimeRequest?.id, id);
+      assert.equal(shell?.pendingRuntimeRequest?.kind, "user_input");
+      assert.isNotNull(shell?.activeRunId);
+    }).pipe(Effect.provide(open()), Effect.scoped);
+  }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
 );

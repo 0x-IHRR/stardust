@@ -14,6 +14,7 @@ import {
 import { formatInlineContextReference } from "./lib/composerContextReferences";
 import { threadContextReference } from "./lib/composerContextRecords";
 import {
+  restoreQuestionAnswers,
   questionAttachmentDraftId,
   countQuestionAttachments,
   questionAttachmentDraftPrefix,
@@ -267,3 +268,24 @@ it.each(["cancelled", "expired"] as const)(
     expect(getPreparingComposerImages(keys[3]!).map(({ id }) => id)).toEqual(["stay"]);
   },
 );
+
+it("restores only free text for the exact question and removes resolved drafts", () => {
+  const key = userInputDraftKey(environmentId, threadId, requestId);
+  const memory = new Map<string, string>();
+  vi.stubGlobal("localStorage", {
+    getItem: (k: string) => memory.get(k) ?? null,
+    setItem: (k: string, v: string) => memory.set(k, v),
+    removeItem: (k: string) => memory.delete(k),
+  });
+  try {
+    usePendingUserInputAnswers.setState({
+      [key]: { first: { customAnswer: "还在写", attachmentCount: 2 } },
+    });
+    expect(restoreQuestionAnswers()).toEqual({ [key]: { first: { customAnswer: "还在写" } } });
+    usePendingUserInputAnswers.setState({}, true);
+    expect(restoreQuestionAnswers()).toEqual({});
+    expect(memory.size).toBe(0);
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});

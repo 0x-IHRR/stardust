@@ -11,7 +11,7 @@ import { useEffect, useRef, useState, type CSSProperties } from "react";
 import { Button } from "../ui/button";
 import { Popover, PopoverTrigger, PopoverPopup, PopoverTitle } from "../ui/popover";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
-import { CircleAlertIcon } from "lucide-react";
+import { CircleAlertIcon } from "~/components/stardust-icons";
 import "./composerV9.css";
 import { useProjectFileQuery } from "../files/projectFilesQueryState";
 import { useThreadHandoffSummary, useThreadShell } from "../../state/entities";
@@ -75,6 +75,7 @@ export function ContextHandoffNotice({
   projection,
   cwd,
   enabled,
+  botPrimaryConversation = false,
   disabled,
   onCompact,
   compactDisabled = false,
@@ -85,6 +86,7 @@ export function ContextHandoffNotice({
   projection: ThreadStructure;
   cwd: string;
   enabled: boolean;
+  botPrimaryConversation?: boolean;
   disabled: boolean;
   onCompact?: (() => void) | undefined;
   compactDisabled?: boolean;
@@ -119,12 +121,13 @@ export function ContextHandoffNotice({
   );
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Navigate only after the live shell arrives, since a command receipt can precede it.
   useEffect(() => {
-    if (pendingNavigationId === null || pendingNavigationShell === null) return;
+    if (botPrimaryConversation || pendingNavigationId === null || pendingNavigationShell === null)
+      return;
     void navigate({
       to: "/$environmentId/$threadId",
       params: { environmentId, threadId: pendingNavigationId },
     });
-  }, [environmentId, navigate, pendingNavigationId, pendingNavigationShell]);
+  }, [botPrimaryConversation, environmentId, navigate, pendingNavigationId, pendingNavigationShell]);
   const create = useAtomCommand(threadEnvironment.create, { reportFailure: false });
   const start = useAtomCommand(threadEnvironment.startTurn, { reportFailure: false });
   const settle = useAtomCommand(threadEnvironment.settle, { reportFailure: false });
@@ -136,27 +139,38 @@ export function ContextHandoffNotice({
       /* In-memory flow still works when storage is unavailable. */
     }
   };
-  const nextThread = nextThreadId === null ? null : { id: nextThreadId };
+  const nextThread = botPrimaryConversation || nextThreadId === null ? null : { id: nextThreadId };
   // Promote-to-steer cancels the queued run and injects the message into the active one,
   // so the message's own runId is authoritative when present.
+  const requestMessageId = botPrimaryConversation ? undefined : state.requestMessageId;
+  const requested = requestMessageId !== undefined;
   const requestRunId =
-    state.requestMessageId === undefined
+    requestMessageId === undefined
       ? null
-      : (projection.messages.find((message) => message.id === state.requestMessageId)?.runId ??
+      : (projection.messages.find((message) => message.id === requestMessageId)?.runId ??
         null);
   const pendingRun =
-    state.requestMessageId === undefined
+    requestMessageId === undefined
       ? null
       : (projection.runs.find((run) => requestRunId !== null && run.id === requestRunId) ??
-        projection.runs.find((run) => run.userMessageId === state.requestMessageId));
+        projection.runs.find((run) => run.userMessageId === requestMessageId));
   const active = projection.runs.some((run) =>
     ["preparing", "starting", "running", "waiting", "queued"].includes(run.status),
   );
   const budgetBlocked = !active && hasHandoffBudgetFailure(projection);
+  // Allow the accepted command to arrive in the projection. Keep the receipt so a
+  // late run or an already written handoff file still takes precedence over retry.
+  const [orphan, setOrphan] = useState<string>();
+  const awaitingRun = requested && !pendingRun && !active && !busy && !disconnected;
+  useEffect(() => {
+    if (!awaitingRun) return;
+    const timer = window.setTimeout(() => setOrphan(requestMessageId), 3000);
+    return () => window.clearTimeout(timer);
+  }, [awaitingRun, requestMessageId]);
   const pending =
+    requested &&
     !budgetBlocked &&
-    state.requestMessageId !== undefined &&
-    (!pendingRun ||
+    (!pendingRun ? !awaitingRun || orphan !== requestMessageId :
       !["completed", "interrupted", "failed", "cancelled", "rolled_back"].includes(
         pendingRun.status,
       ));
@@ -165,14 +179,14 @@ export function ContextHandoffNotice({
     .find(
       (message) =>
         message.role === "assistant" &&
-        (state.requestMessageId === undefined || message.runId === pendingRun?.id),
+        (!requested || message.runId === pendingRun?.id),
     );
   const settledReply =
+    !botPrimaryConversation &&
     thread.lineage.relationshipToParent !== "subagent" &&
-    ((enabled && !dismissed) || state.requestMessageId !== undefined) &&
+    ((enabled && !dismissed) || requested) &&
     !active &&
     !pending;
-  const requested = state.requestMessageId !== undefined;
   const replyPath =
     settledReply && lastAssistant && !lastAssistant.streaming
       ? parseHandoffPath(lastAssistant.text, { strict: !requested })
@@ -214,6 +228,7 @@ export function ContextHandoffNotice({
   const turns = projection.runs.reduce((max, run) => Math.max(max, run.ordinal), 0);
   const level = longConversationLevel({
     enabled,
+    botPrimaryConversation,
     dismissed,
     relationshipToParent: thread.lineage.relationshipToParent,
     items: thread.itemCount,
@@ -224,7 +239,7 @@ export function ContextHandoffNotice({
   const missing =
     !pending &&
     !active &&
-    (state.requestMessageId !== undefined || handoffPath !== null) &&
+    (requested || handoffPath !== null) &&
     !ready &&
     !file.isPending;
   const openThread = (id: ThreadId) =>
@@ -355,7 +370,7 @@ export function ContextHandoffNotice({
   );
   if (
     level === null &&
-    !state.requestMessageId &&
+    !requestMessageId &&
     !handoffPath &&
     !budgetBlocked &&
     !continued &&
@@ -392,9 +407,11 @@ export function ContextHandoffNotice({
       ? "warn"
       : "normal";
   const description = budgetBlocked
-    ? uiText(
-        "Compact the context or move to a new conversation. The original history stays available.",
-      )
+    ? botPrimaryConversation
+      ? ""
+      : uiText(
+          "Compact the context or move to a new conversation. The original history stays available.",
+        )
     : compacting
       ? uiText("Compacting context. Your draft and history stay available.")
       : pending
@@ -420,6 +437,16 @@ export function ContextHandoffNotice({
                       "You can prepare a handoff to continue this long conversation in a new thread.",
                     )
                 : "";
+  const compactAction = onCompact ? (
+    <Button
+      size="xs"
+      variant="outline"
+      disabled={busy || disabled || compactDisabled || compacting}
+      onClick={onCompact}
+    >
+      {botPrimaryConversation ? uiText("Compact this chat") : uiText("Compact this conversation")}
+    </Button>
+  ) : null;
   return (
     <Popover
       open={open}
@@ -525,7 +552,9 @@ export function ContextHandoffNotice({
               )}
             </p>
           ) : null}
-          {continued ? (
+          {botPrimaryConversation ? (
+            compactAction
+          ) : continued ? (
             <Button
               size="sm"
               variant="outline"
@@ -630,16 +659,7 @@ export function ContextHandoffNotice({
                   </Button>
                 ))}
 
-              {!budgetBlocked && !pending && !ready && !missing && onCompact ? (
-                <Button
-                  size="xs"
-                  variant="outline"
-                  disabled={busy || disabled || compactDisabled || compacting}
-                  onClick={onCompact}
-                >
-                  {uiText("Compact this conversation")}
-                </Button>
-              ) : null}
+              {!budgetBlocked && !pending && !ready && !missing ? compactAction : null}
             </div>
           )}
           {error ? (
@@ -652,7 +672,7 @@ export function ContextHandoffNotice({
               <span className="text-muted-foreground">
                 {uiText("See session statistics below the composer for rounds, times, and tokens.")}
               </span>
-              {!state.requestMessageId && !handoffPath && enabled ? (
+              {!botPrimaryConversation && !requestMessageId && !handoffPath && enabled ? (
                 <Button
                   size="xs"
                   variant="ghost-muted"

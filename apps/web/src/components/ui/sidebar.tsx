@@ -2,7 +2,7 @@ import { mergeProps } from "@base-ui/react/merge-props";
 import { useRender } from "@base-ui/react/use-render";
 import { cva, type VariantProps } from "class-variance-authority";
 import { T, useGT } from "gt-react";
-import { PanelLeftCloseIcon, PanelLeftIcon } from "lucide-react";
+import { PanelLeftCloseIcon, PanelLeftIcon } from "~/components/stardust-icons";
 import * as React from "react";
 import { cn } from "~/lib/utils";
 import { Button } from "~/components/ui/button";
@@ -88,6 +88,10 @@ type SidebarInstanceContextProps = {
 };
 
 const SidebarContext = React.createContext<SidebarContextProps | null>(null);
+const SidebarMobileActionsContext = React.createContext<Pick<
+  SidebarContextProps,
+  "isMobile" | "setOpenMobile" | "mobileSheetMounted"
+> | null>(null);
 const SidebarInstanceContext = React.createContext<SidebarInstanceContextProps | null>(null);
 
 function useSidebar() {
@@ -99,6 +103,12 @@ function useSidebar() {
   return context;
 }
 
+function useSidebarMobileActions() {
+  const context = React.use(SidebarMobileActionsContext);
+  if (context === null) throw new Error("Sidebar mobile actions require a SidebarProvider.");
+  return context;
+}
+
 function useSidebarVisibility() {
   const { isMobile, open, openMobile } = useSidebar();
   return isMobile ? openMobile : open;
@@ -106,7 +116,7 @@ function useSidebarVisibility() {
 
 /** Whether the mobile sidebar sheet covers the page; false outside a SidebarProvider. */
 function useMobileSidebarSheetMounted() {
-  const context = React.use(SidebarContext);
+  const context = React.use(SidebarMobileActionsContext);
   return context !== null && context.isMobile && context.mobileSheetMounted;
 }
 
@@ -127,8 +137,8 @@ function readStoredSidebarOpen(storageKey: string | undefined): boolean | null {
   }
 }
 
-// An offcanvas sidebar turns inert once collapsed, which drops focus to the body.
-function moveFocusOutOfCollapsingSidebar() {
+// Wait for the external toggle to become visible after the collapsing sidebar turns inert.
+function restoreFocusAfterSidebarCollapse() {
   const sidebar = document.activeElement?.closest<HTMLElement>(
     '[data-slot="sidebar"][data-collapsible-mode="offcanvas"]',
   );
@@ -137,7 +147,11 @@ function moveFocusOutOfCollapsingSidebar() {
   const trigger = Array.from(
     wrapper.querySelectorAll<HTMLElement>('[data-sidebar="trigger"]'),
   ).find((element) => !sidebar.contains(element));
-  trigger?.focus({ preventScroll: true });
+  return () => {
+    if (document.activeElement === document.body || sidebar.contains(document.activeElement)) {
+      trigger?.focus({ preventScroll: true });
+    }
+  };
 }
 
 interface SidebarOpenState {
@@ -158,13 +172,20 @@ function createSidebarOpenStore(defaultOpen: boolean, storageKey: string | undef
     for (const listener of listeners) listener();
   };
   const setOpen = (open: boolean) => {
+    const restoreFocus = !open && state.open ? restoreFocusAfterSidebarCollapse() : undefined;
     if (!open && state.open) {
       for (const listener of collapseListeners) listener();
-      moveFocusOutOfCollapsingSidebar();
     }
     if (open !== state.open) {
       if (!isMobileViewport()) announceSidebarVisibility(open);
       publish({ ...state, open });
+    }
+    if (restoreFocus) {
+      requestAnimationFrame(() =>
+        requestAnimationFrame(() => {
+          if (!state.open) restoreFocus();
+        }),
+      );
     }
     if (storageKey) writeLocalStorageValue(storageKey, open, defaultOpen, Schema.Boolean);
   };
@@ -235,6 +256,11 @@ function SidebarProvider({
     onCollapse: store.onCollapse,
   };
 
+  const mobileActions = React.useMemo(
+    () => ({ isMobile, mobileSheetMounted, setOpenMobile: store.setOpenMobile }),
+    [isMobile, mobileSheetMounted, store],
+  );
+
   return (
     <SidebarContext value={contextValue}>
       <div
@@ -256,7 +282,7 @@ function SidebarProvider({
         }
         {...props}
       >
-        {children}
+        <SidebarMobileActionsContext value={mobileActions}>{children}</SidebarMobileActionsContext>
       </div>
     </SidebarContext>
   );
@@ -396,8 +422,9 @@ function Sidebar({
         <div
           className={cn(
             "relative w-(--sidebar-width) bg-transparent",
-            "[[data-panel-animations=true]_&]:transition-[width] [[data-panel-animations=true]_&]:[transition-duration:var(--panel-animation-duration)] [[data-panel-animations=true]_&]:ease-out",
             "group-data-[collapsible=offcanvas]:w-0",
+            collapsible === "offcanvas" &&
+              "[[data-panel-animations=true]_&]:motion-safe:transition-[width] [[data-panel-animations=true]_&]:motion-safe:duration-(--panel-animation-duration) [[data-panel-animations=true]_&]:motion-safe:ease-[steps(1,end)]",
             "group-data-[side=right]:rotate-180",
             variant === "floating" || variant === "inset"
               ? "group-data-[collapsible=icon]:w-[calc(var(--sidebar-width-icon)+(--spacing(4)))]"
@@ -407,11 +434,12 @@ function Sidebar({
         />
         <div
           className={cn(
-            "fixed inset-y-0 z-10 hidden h-svh w-(--sidebar-width) md:flex",
-            "[[data-panel-animations=true]_&]:transition-[left,right,width] [[data-panel-animations=true]_&]:[transition-duration:var(--panel-animation-duration)] [[data-panel-animations=true]_&]:ease-out",
+            "fixed inset-y-0 z-10 hidden h-svh w-(--sidebar-width) translate-x-0 md:flex",
+            // The panel slides on the compositor (translate), not by moving its edges each frame.
+            "[[data-panel-animations=true]_&]:motion-safe:transition-[translate] [[data-panel-animations=true]_&]:motion-safe:duration-(--panel-animation-duration) [[data-panel-animations=true]_&]:motion-safe:ease-standard [[data-panel-animations=true]_&]:motion-safe:delay-[-1ms]",
             side === "left"
-              ? "left-0 group-data-[collapsible=offcanvas]:left-[calc(var(--sidebar-width)*-1)]"
-              : "right-0 group-data-[collapsible=offcanvas]:right-[calc(var(--sidebar-width)*-1)]",
+              ? "left-0 group-data-[collapsible=offcanvas]:-translate-x-full"
+              : "right-0 group-data-[collapsible=offcanvas]:translate-x-full",
             variant === "floating" || variant === "inset"
               ? "p-2 group-data-[collapsible=icon]:w-[calc(var(--sidebar-width-icon)+(--spacing(4))+2px)]"
               : "group-data-[collapsible=icon]:w-(--sidebar-width-icon) group-data-[side=left]:border-r group-data-[side=right]:border-l",
@@ -511,7 +539,7 @@ function SidebarRestoreHandle({ options }: { options: SidebarResolvedResizableOp
           wrapper.dataset.sidebarDragState = restorePending ? "expanded" : "collapsed";
         }
         const width = clampSidebarWidth(nextWidth, options);
-        container.style.left = restorePending ? "0px" : `${-width}px`;
+        container.style.translate = restorePending ? "0 0" : "-100% 0";
         for (const element of [container, gap]) {
           element.style.width = `${restorePending || element === container ? width : 0}px`;
           element.style.transitionDuration = "0ms";
@@ -527,7 +555,7 @@ function SidebarRestoreHandle({ options }: { options: SidebarResolvedResizableOp
       },
       cleanup() {
         delete wrapper.dataset.sidebarDragState;
-        container.style.removeProperty("left");
+        container.style.removeProperty("translate");
         for (const element of [container, gap]) {
           element.style.removeProperty("width");
           element.style.removeProperty("transition-duration");
@@ -620,8 +648,8 @@ function SidebarRail({
           `${collapsePending && element !== sidebarContainer ? 0 : value}px`,
         );
       });
-      // Match the offcanvas left offset so releasing a drag cannot restart the slide.
-      if (canCollapse) sidebarContainer.style.left = collapsePending ? `${-value}px` : "0px";
+      // Match the offcanvas slide offset so releasing a drag cannot restart the slide.
+      if (canCollapse) sidebarContainer.style.translate = collapsePending ? "-100% 0" : "0 0";
     };
     widthTargets.forEach((element) => {
       element.style.setProperty("transition-duration", "0ms");
@@ -663,7 +691,7 @@ function SidebarRail({
       cleanup() {
         if (canCollapse) {
           delete wrapper.dataset.sidebarDragState;
-          sidebarContainer.style.removeProperty("left");
+          sidebarContainer.style.removeProperty("translate");
         }
         widthTargets.forEach((element) => {
           element.style.removeProperty("width");
@@ -708,7 +736,7 @@ function SidebarRail({
       className={cn(
         /* A collapsed offcanvas rail overlaps the native scrollbar on Windows and Linux. */
         "-translate-x-1/2 group-data-[side=left]:-right-4 absolute inset-y-0 z-20 hidden w-4 after:absolute after:inset-y-0 after:left-1/2 after:w-[2px] hover:after:bg-sidebar-border group-data-[side=right]:left-0 sm:flex [[data-collapsible=offcanvas][data-state=collapsed]_&]:pointer-events-none",
-        "[[data-panel-animations=true]_&]:transition-all [[data-panel-animations=true]_&]:[transition-duration:var(--panel-animation-duration)] [[data-panel-animations=true]_&]:ease-out",
+        "motion-safe:transition-colors motion-safe:duration-(--motion-hover) motion-safe:ease-standard",
         "touch-none",
         canResize
           ? "cursor-col-resize"
@@ -1027,5 +1055,6 @@ export {
   SidebarTrigger,
   useMobileSidebarSheetMounted,
   useSidebar,
+  useSidebarMobileActions,
   useSidebarVisibility,
 };

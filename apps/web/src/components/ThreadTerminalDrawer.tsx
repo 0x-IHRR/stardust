@@ -1,3 +1,4 @@
+import { uiText } from "../i18n";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { contextMenuSourceOf } from "../contextMenuSource";
 import { workspaceAreaProps } from "../lib/workspaceFocus";
@@ -23,7 +24,7 @@ import {
   SquareSplitVertical,
   TerminalSquare,
   Trash2,
-} from "lucide-react";
+} from "~/components/stardust-icons";
 import {
   AuthPreviewOperateScope,
   AuthFilesystemReadScope,
@@ -157,11 +158,29 @@ function readDrawerLayout(column: HTMLElement | null): Omit<DrawerLayout, "compo
   };
 }
 
+/** The server's terminal folder errors (contracts/terminal.ts), in the UI's language. */
+const TERMINAL_ERROR_COPY: ReadonlyArray<readonly [RegExp, string]> = [
+  [/^Failed to access terminal cwd: (.*)$/s, "Failed to access terminal cwd: {cwd}"],
+  [/^Terminal cwd is not a directory: (.*)$/s, "Terminal cwd is not a directory: {cwd}"],
+  [
+    /^Terminal folder does not exist: (.*)\. Restore the folder at this path before retrying\.$/s,
+    "Terminal folder does not exist: {cwd}. Restore the folder at this path before retrying.",
+  ],
+];
+
+export function localizeTerminalMessage(message: string): string {
+  for (const [pattern, source] of TERMINAL_ERROR_COPY) {
+    const match = pattern.exec(message);
+    if (match) return uiText(source, { cwd: match[1] });
+  }
+  return message;
+}
+
 function writeSystemMessage(
   terminal: Pick<GhosttyTerminalSurface, "write">,
   message: string,
 ): void {
-  terminal.write(`\r\n[terminal] ${message}\r\n`);
+  terminal.write(`\r\n[terminal] ${localizeTerminalMessage(message)}\r\n`);
 }
 
 export function writeTerminalOutputUpdate(
@@ -1987,7 +2006,14 @@ export default function ThreadTerminalDrawer({
         </div>
       )}
 
-      <div className="min-h-0 w-full flex-1">
+      {/* The floating split / new / close buttons get their own strip, so they never sit on the
+          terminal's first lines of output. */}
+      <div
+        className={cn(
+          "min-h-0 w-full flex-1",
+          !hasTerminalSidebar && "pt-8 bg-(--terminal-background)",
+        )}
+      >
         <div
           className={cn(
             "flex h-full min-h-0 bg-(--terminal-background)",

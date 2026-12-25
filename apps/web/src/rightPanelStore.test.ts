@@ -12,6 +12,7 @@ import {
   pullRequestSurfaceId,
   selectActiveRightPanel,
   selectActiveRightPanelSurface,
+  selectThreadPanelOpen,
   selectThreadPanelVisibility,
   selectThreadRightPanelState,
   useRightPanelStore,
@@ -846,6 +847,32 @@ describe("rightPanelStore", () => {
         refA,
       ),
     ).toEqual({ inlineOpen: true, popoverOpen: true });
+  });
+
+  it("folds an empty details card only while the user has not chosen", () => {
+    const store = useRightPanelStore.getState();
+    const inline = () =>
+      selectThreadPanelOpen(
+        useRightPanelStore.getState().threadPanelVisibilityByThreadKey,
+        refA,
+        "inline",
+      );
+    store.setThreadPanelEmpty(refA, true);
+    expect(inline()).toBe(false);
+    store.setThreadPanelEmpty(refA, false);
+    expect(inline()).toBe(true);
+
+    // One press on the toggle opens what was folded, and it stays open.
+    store.setThreadPanelEmpty(refA, true);
+    store.toggleThreadPanel(refA, "inline");
+    expect(inline()).toBe(true);
+    store.setThreadPanelEmpty(refA, true);
+    expect(inline()).toBe(true);
+
+    // Closing by hand stays closed when content arrives.
+    store.toggleThreadPanel(refA, "inline");
+    store.setThreadPanelEmpty(refA, false);
+    expect(inline()).toBe(false);
   });
 
   it("opens workspace-root links as the singleton files explorer", () => {

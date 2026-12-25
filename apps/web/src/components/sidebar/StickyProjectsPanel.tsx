@@ -12,7 +12,7 @@ import {
   XIcon,
   ExternalLinkIcon,
   Trash2Icon,
-} from "lucide-react";
+} from "~/components/stardust-icons";
 import type { ScopedThreadRef } from "@t3tools/contracts";
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { cn } from "~/lib/utils";
@@ -219,7 +219,7 @@ export const StickyProjectsPanel = memo(function StickyProjectsPanel({
                     >
                       <ChevronRightIcon
                         className={cn(
-                          "size-3.5 transition-transform duration-150",
+                          "size-3.5 transition-transform duration-(--motion-swap)",
                           isExpanded && "rotate-90",
                         )}
                       />

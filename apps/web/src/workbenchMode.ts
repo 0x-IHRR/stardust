@@ -1,10 +1,10 @@
 import { create } from "zustand";
 import { persist } from "zustand/middleware";
 
-export type WorkbenchMode = "custom" | "full" | "focus";
+export type WorkbenchMode = "custom" | "orca" | "full" | "focus";
 export const useWorkbenchMode = create<{
   mode: WorkbenchMode;
-  resumeMode: "custom" | "full";
+  resumeMode: "custom" | "orca" | "full";
   setMode: (mode: WorkbenchMode) => void;
 }>()(
   persist(
@@ -22,8 +22,8 @@ export const useWorkbenchMode = create<{
         const resumeMode = (stored as { resumeMode?: unknown } | null)?.resumeMode;
         return {
           ...current,
-          mode: mode === "full" || mode === "focus" ? mode : "custom",
-          resumeMode: resumeMode === "full" ? "full" : "custom",
+          mode: mode === "full" || mode === "focus" || mode === "orca" ? mode : "custom",
+          resumeMode: resumeMode === "full" || resumeMode === "orca" ? resumeMode : "custom",
         };
       },
     },

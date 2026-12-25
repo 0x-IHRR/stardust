@@ -319,7 +319,7 @@ const MODELS = [
 
 function secMatrix(){
   let h=`<div class="sec" id="s1"><h2>① 现状 vs 四个紧凑方案（chip 本体）</h2>
-  <p>同一个 Claude Opus 5.5（强度「高」）。左：账号数＝1（单账号，不显示任何账号标记）；右：账号数＝2（Claude 2 号）。每格浅色 / 深色各一份。宽度为浏览器实测。</p>
+  <p>同一个 Claude Opus 5.5（强度「高」）。左：账号数＝1（单账号，不显示任何账号标记）；右：账号数＝2（Claude 示例乙）。每格浅色 / 深色各一份。宽度为浏览器实测。</p>
   <div class="grid-m"><div class="hd"></div><div class="hd">浅色 · 1 个账号 ／ 2 个账号</div><div class="hd">深色 · 1 个账号 ／ 2 个账号</div><div class="hd">实测宽度（2 账号）</div>`;
   for(const v of ORDER){ const V=VARS[v];
     h+=`<div class="vname"><b>${V.t.replace(/^(.) · /,(m,a)=>`<span class="star">${a}</span> · `)}</b><span>${V.d}</span></div>`;
@@ -327,7 +327,7 @@ function secMatrix(){
       h+=`<div class="stage th-${th}"><div class="pair">${chip(v,{...BASE,id:`${v}-${th}-1`})}</div><div class="pair" style="margin-left:auto">${chip(v,{...BASE,acct:2,id:`${v}-${th}-2`})}</div></div>`; }
     h+=`<div class="wcell" data-w="${v}"></div>`; }
   h+=`</div>
-  <h3 style="margin-top:26px">强度 5 档（低 · 中 · 高 · 超高 · 极限），Claude 2 号</h3>
+  <h3 style="margin-top:26px">强度 5 档（低 · 中 · 高 · 超高 · 极限），Claude 示例乙</h3>
   <div class="grid-m" style="grid-template-columns:230px 1fr 1fr"><div class="hd"></div><div class="hd">浅色</div><div class="hd">深色</div>`;
   for(const v of ORDER){ h+=`<div class="vname"><b>${VARS[v].t}</b></div>`;
     for(const th of ['light','dark']){ h+=`<div class="stage th-${th} pad" style="gap:12px;flex-wrap:wrap">${[1,2,3,4,5].map(l=>chip(v,{...BASE,acct:2,lv:l})).join('')}</div>`; } }
@@ -344,7 +344,7 @@ function secWidthTable(){
 
 function secTips(){
   let h=`<div class="sec" id="s2"><h2>③ 悬停提示（完整信息都放这里）</h2>
-  <p>chip 上只保留「图标 + 型号 + 微标记」；账号、完整型号名、推理强度（含数字 n/5）全部进 tooltip，同一句式：<b>「Claude 2 号 · Opus 5.5 · 推理强度 高」</b>。同时作为 aria-label 供读屏。B 方案悬停时账号数字从色环角上弹出。</p>
+  <p>chip 上只保留「图标 + 型号 + 微标记」；账号、完整型号名、推理强度（含数字 n/5）全部进 tooltip，同一句式：<b>「Claude 示例乙 · Opus 5.5 · 推理强度 高」</b>。同时作为 aria-label 供读屏。B 方案悬停时账号数字从色环角上弹出。</p>
   <div class="grid-l" style="grid-template-columns:190px 1fr 1fr">`;
   for(const v of ORDER){ h+=`<div class="vname"><b>${VARS[v].t}</b><span>悬停态</span></div>`;
     for(const th of ['light','dark']){ const o={...BASE,acct:2,hov:true};
@@ -369,7 +369,7 @@ function secLong(){
 
 function secLegib(){
   return `<div class="sec" id="s4"><h2>⑤ 真实像素下的可读性（1x / 2x）</h2>
-  <p>下图是用 <b>deviceScaleFactor=1 / 2</b> 真实渲染出的 PNG（不是矢量放大）。1x 图按原始像素显示，右侧同一张图 <b>最近邻 ×3</b> 放大，便于检查角标数字是否糊成一团。每行：现状 / A / B / C / D（Claude 2 号 · Opus 5.5 · 高）；左浅右深。</p>
+  <p>下图是用 <b>deviceScaleFactor=1 / 2</b> 真实渲染出的 PNG（不是矢量放大）。1x 图按原始像素显示，右侧同一张图 <b>最近邻 ×3</b> 放大，便于检查角标数字是否糊成一团。每行：现状 / A / B / C / D（Claude 示例乙 · Opus 5.5 · 高）；左浅右深。</p>
   <div class="card"><h3>1x（普通外接屏）</h3><div class="pxbox"><figure><img class="nat" src="legibility-1x.png" id="i1"><figcaption>原始像素 100%</figcaption></figure><figure><img class="px" src="legibility-1x.png" id="i1z"><figcaption>最近邻 ×3</figcaption></figure></div></div>
   <div class="card" style="margin-top:14px"><h3>2x（Retina，物理像素显示）</h3><div class="pxbox"><figure><img class="nat" src="legibility-2x.png" id="i2" style="image-rendering:auto"><figcaption>按 1 CSS px ＝ 2 物理 px 显示（本页在 Retina 屏上即真实效果）</figcaption></figure><figure><img class="px" src="legibility-2x.png" id="i2z"><figcaption>最近邻 ×2（相对 2x 原图）</figcaption></figure></div></div>
   <div class="card" style="margin-top:14px"><h3>结论（肉眼逐项判读）</h3><ul class="tight">
@@ -379,7 +379,7 @@ function secLegib(){
    <li><b>C</b>：数字 11px 独立成段，是所有方案里最清晰的；代价是横向多 ~14px，且 5 颗 6.5px 的星在 1x 下偏糊（柱/轨更利）。</li></ul></div></div>`; }
 
 function secComposer(){
-  let h=`<div class="sec" id="s5"><h2>⑥ 放进完整 composer 复刻：前 / 后</h2><p>底部右侧：「自动」权限 chip · 模型 chip · 麦克风 · 发送。每个方案上面一条是「现状」，下面一条是「之后」，浅色（Apple-neutral）与深色（夜紫）并排。Claude 2 号 · Opus 5.5 · 强度「高」。</p>`;
+  let h=`<div class="sec" id="s5"><h2>⑥ 放进完整 composer 复刻：前 / 后</h2><p>底部右侧：「自动」权限 chip · 模型 chip · 麦克风 · 发送。每个方案上面一条是「现状」，下面一条是「之后」，浅色（Apple-neutral）与深色（夜紫）并排。Claude 示例乙 · Opus 5.5 · 强度「高」。</p>`;
   for(const v of ['a','b','c','d']){ h+=`<div class="cmpcard"><div class="vname"><b>${VARS[v].t}</b><span>${VARS[v].d}</span></div>`;
     for(const th of ['light','dark']){ h+=`<div class="thbox th-${th}"><div class="tg"><span>${th==='light'?'浅色 · Apple-neutral':'深色 · 夜紫'}</span><span class="mono" data-cw="${v}-${th}"></span></div>
       <div><div class="tg" style="margin-bottom:4px"><b>之前</b></div>${composer('cur',{...BASE,acct:2})}</div>
@@ -411,7 +411,7 @@ function secIcons(){
 function secReco(){
   return `<div class="card reco"><div><h2 style="margin-bottom:6px"><b class="tag">推荐</b> 方案 D · 角标 + 零宽强度轨</h2>
   <p class="lead">一句话：<b>图标说「谁」、角标说「第几个账号」、紫色小轨说「想多深」，名字只剩型号本身。</b></p>
-  <ul class="tight"><li><b>最省宽</b>：强度轨叠在名字下方，不占横向像素；Claude 2 号 · Opus 5.5 · 高 实测 <span id="rw-d"></span>（现状 <span id="rw-c"></span>）。</li>
+  <ul class="tight"><li><b>最省宽</b>：强度轨叠在名字下方，不占横向像素；Claude 示例乙 · Opus 5.5 · 高 实测 <span id="rw-d"></span>（现状 <span id="rw-c"></span>）。</li>
   <li><b>账号最清晰</b>：13px 墨色圆 + 9.5px 粗体数字 + 环形镂空，1x 下也清楚；单账号时完全不出现。</li>
   <li><b>图标更醒目</b>：22px 白瓷砖托 15px 图标，不再被角标盖住。</li>
   <li><b>克制</b>：整颗 chip 只有一处紫（强度轨），其余为中性灰。</li></ul></div>
@@ -435,16 +435,16 @@ function viewIcons(){
 function viewSheet(){
   const rows=th=>ORDER.map(v=>`<div class="row"><div class="vname"><b>${VARS[v].t.replace(/ · .*/,' ').trim()==='现状'?'现状':VARS[v].t.split(' · ')[0]+(v==='d'?' ★':'')}</b><span>${v==='cur'?'Claude Opus 5.5 · 高':VARS[v].t.split(' · ')[1]}</span><span class="mono" data-sw="${v}-${th}"></span></div>${composer(v,{...BASE,acct:2})}</div>`).join('');
   return `<div class="sheet"><h1>星尘 · 模型 chip 更紧凑：去前缀 · 账号角标 · 强度微标</h1>
-  <div class="sub">Claude 2 号 · Opus 5.5 · 推理强度「高」 — 现状 vs 4 个方案（浅色 Apple-neutral / 深色夜紫，composer 复刻）</div>
+  <div class="sub">Claude 示例乙 · Opus 5.5 · 推理强度「高」 — 现状 vs 4 个方案（浅色 Apple-neutral / 深色夜紫，composer 复刻）</div>
   <div class="cols"><div class="col th-light"><div class="ch"><b>浅色</b><span>chip 宽度（含账号角标）见左侧</span></div>${rows('light')}</div>
   <div class="col th-dark"><div class="ch"><b>深色</b><span>1 CSS px ＝ 1 px</span></div>${rows('dark')}</div></div>
-  <div class="fcard" style="margin:2px 0 14px"><h3>方案 D · 各厂商 / 长名字（Claude 2 号 · Codex · Gemini · Grok · 本地模型；超长名中间省略）</h3><div class="others">${['light','dark'].map(th=>`<div class="stage th-${th}">${[
+  <div class="fcard" style="margin:2px 0 14px"><h3>方案 D · 各厂商 / 长名字（Claude 示例乙 · Codex · Gemini · Grok · 本地模型；超长名中间省略）</h3><div class="others">${['light','dark'].map(th=>`<div class="stage th-${th}">${[
    {pv:'claude',m:'Opus 5.5',acct:2,lv:3},{pv:'codex',m:'GPT-6.2',lv:4},{pv:'gemini',m:'Gemini 3.1 Pro',full:'Gemini 3.1 Pro Preview',lv:2},{pv:'grok',m:'Grok 4.2',lv:3},{pv:'ollama',m:'Qwen3-Coder-480B',lv:0},{pv:'ollama',m:'deepseek-r1…-70b',full:'deepseek-r1-distill-llama-70b',lv:0}
   ].map(o=>chip('d',o)).join('')}</div>`).join('')}</div></div>
   <div class="foot"><div class="fcard"><h3>厂商图标 · 15px 图标 / 22px 瓷砖</h3><div class="iconrow">${['light','dark'].map(th=>`<div class="th-${th}">${Object.keys(PV).map(k=>`<span class="tile" style="width:22px;height:22px;border-radius:7px"><span class="bare" style="--s:15px">${PV[k].svg}</span></span>`).join('')}</div>`).join('')}</div>
    <div style="font-size:12px;color:#666;margin-top:8px">Claude · OpenAI · Gemini · Grok · Ollama</div></div>
   <div class="fcard"><h3>账号角标放大 ×2.6（D · 浅 / 深）</h3><div class="zoom"><div class="th-light stage" style="padding:12px 18px"><span class="zoomwrap">${chip('d',{...BASE,acct:2})}</span></div><div class="th-dark stage" style="padding:12px 18px"><span class="zoomwrap">${chip('d',{...BASE,acct:2})}</span></div></div></div>
-  <div class="reco2"><b>推荐：方案 D</b><span>图标＝谁，角标＝第几个账号，紫色小轨＝强度。<br>Claude 2 号 · Opus 5.5 · 高：<span id="sw-d"></span></span></div></div></div>`; }
+  <div class="reco2"><b>推荐：方案 D</b><span>图标＝谁，角标＝第几个账号，紫色小轨＝强度。<br>Claude 示例乙 · Opus 5.5 · 高：<span id="sw-d"></span></span></div></div></div>`; }
 
 /* ---------------------------------------------------------------- 渲染 + 实测 */
 const view=new URLSearchParams(location.search).get('view')||'page';

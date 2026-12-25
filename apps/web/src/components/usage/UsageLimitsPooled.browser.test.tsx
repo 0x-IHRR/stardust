@@ -39,7 +39,17 @@ function managedChatGpt(instanceId: string, displayName: string): ServerProvider
 }
 
 describe("UsageLimitsPooled ChatGPT usage card", () => {
-  it("names the managed connections it covers", async () => {
+  it("keeps readable and unreadable Codex accounts in separate cards", async () => {
+    const native = {
+      ...managedChatGpt("codex", "Codex"),
+      usageLimits: {
+        checkedAt,
+        windows: [
+          { id: "primary", label: "5h", kind: "session" as const, usedPercent: 27 },
+          { id: "secondary", label: "Weekly", kind: "weekly" as const, usedPercent: 60 },
+        ],
+      },
+    };
     const presentations = new Map([
       [
         EnvironmentId.make("desk"),
@@ -47,8 +57,19 @@ describe("UsageLimitsPooled ChatGPT usage card", () => {
           entry: { target: { label: "Desk" } },
           serverConfig: {
             providers: [
-              managedChatGpt("chatgpt_work", "ChatGPT Work"),
-              managedChatGpt("chatgpt_personal", "ChatGPT Personal"),
+              native,
+              {
+                ...native,
+                instanceId: ProviderInstanceId.make("codex_work"),
+                displayName: "Codex Work",
+                usageLimits: {
+                  checkedAt,
+                  windows: [
+                    { id: "secondary", label: "Weekly", kind: "weekly" as const, usedPercent: 20 },
+                  ],
+                },
+              },
+              managedChatGpt("chatgpt_kun", "ChatGPT - 坤"),
             ],
           },
         },
@@ -58,12 +79,18 @@ describe("UsageLimitsPooled ChatGPT usage card", () => {
       <UsageLimitsPooled presentations={presentations} now={Date.parse(checkedAt)} />,
     );
 
+    const unavailable = screen.getByRole("heading", { name: "ChatGPT - 坤", exact: true });
+    await expect.element(unavailable).toBeVisible();
+    expect(unavailable.element().closest("[data-codex-quota-unavailable]")?.textContent).toContain(
+      "This ChatGPT connection does not expose quota readings.",
+    );
     await expect
-      .element(screen.getByText("ChatGPT Work on Desk, ChatGPT Personal on Desk"))
-      .toBeVisible();
+      .element(screen.getByRole("link", { name: "Manage usage" }))
+      .toHaveAttribute("href", CHATGPT_USAGE_URL);
+    await expect.element(screen.getByText("Codex Work", { exact: true }).first()).toBeVisible();
     await expect
-      .element(screen.getByText("View usage in ChatGPT with your connected account."))
-      .toBeVisible();
+      .element(screen.getByText("ChatGPT usage", { exact: true }))
+      .not.toBeInTheDocument();
   });
 });
 
@@ -72,6 +99,7 @@ describe("UsageLimitsPooled next refill", () => {
     function account(instanceId: string, usedPercent: number, resetsAt: string): ServerProvider {
       return {
         ...managedChatGpt(instanceId, instanceId),
+        driver: ProviderDriverKind.make("grok"),
         usageLimits: {
           checkedAt,
           windows: [{ id: "weekly", label: "Weekly", kind: "weekly", usedPercent, resetsAt }],
@@ -103,6 +131,54 @@ describe("UsageLimitsPooled next refill", () => {
     );
     await expect.element(screen.getByText(/^↻ \+\d+%$/)).not.toBeInTheDocument();
   });
+});
+
+it("only surfaces provider quota notices after enabling and authenticating the account", async () => {
+  const cursor = {
+    ...managedChatGpt("cursor", "Cursor"),
+    driver: ProviderDriverKind.make("cursor"),
+    usageLimits: undefined,
+  };
+  const grok = {
+    ...cursor,
+    instanceId: ProviderInstanceId.make("grok"),
+    driver: ProviderDriverKind.make("grok"),
+    displayName: "Grok",
+  };
+  const codex = managedChatGpt("codex", "Codex test account");
+  const page = (providers: ServerProvider[]) => (
+    <UsageLimitsPooled
+      presentations={
+        new Map([
+          [
+            EnvironmentId.make("desk"),
+            { entry: { target: { label: "Desk" } }, serverConfig: { providers } },
+          ],
+        ])
+      }
+      now={Date.parse(checkedAt)}
+    />
+  );
+  const signedIn = [cursor, grok, codex];
+  await using screen = await render(
+    page(signedIn.map((provider) => ({ ...provider, enabled: false }))),
+  );
+  const assertHidden = () => {
+    expect(document.querySelector("[data-usage-cursor-notice]")).toBeNull();
+    expect(document.querySelector("[data-usage-no-reading]")).toBeNull();
+    expect(document.querySelector("[data-codex-quota-unavailable]")).toBeNull();
+  };
+  assertHidden();
+
+  for (const status of ["unauthenticated", "unknown"] as const) {
+    await screen.rerender(page(signedIn.map((provider) => ({ ...provider, auth: { status } }))));
+    assertHidden();
+  }
+
+  await screen.rerender(page(signedIn));
+  await expect.element(screen.getByText(/Cursor quota is unavailable/)).toBeVisible();
+  await expect.element(screen.getByText(/No quota reported by Grok/)).toBeVisible();
+  await expect.element(screen.getByRole("heading", { name: "Codex test account" })).toBeVisible();
 });
 
 it("suppresses stale and failed quota predictions while keeping last readings visible", async () => {
@@ -171,8 +247,8 @@ it("gives each Claude login its own card, titled by its instance name", async ()
         entry: { target: { label: "Desk" } },
         serverConfig: {
           providers: [
-            claude("claude-pro2", "Claude 小号 Pro", "a@example.invalid", 10),
-            claude("claude-pro3", "Claude 小号 3", "b@example.invalid", 60),
+            claude("sample-sub-a", "Claude 示例甲", "a@example.invalid", 10),
+            claude("sample-sub-b", "Claude 示例乙", "b@example.invalid", 60),
           ],
         },
       },
@@ -182,11 +258,23 @@ it("gives each Claude login its own card, titled by its instance name", async ()
     <UsageLimitsPooled presentations={presentations} now={Date.parse(checkedAt)} />,
   );
   const cards = [...screen.container.querySelectorAll<HTMLElement>("[data-usage-card]")];
-  const titles = cards.map((card) => card.querySelector("h2")?.textContent ?? "");
-  expect(titles.filter((title) => title.startsWith("Claude 小号 Pro"))).toHaveLength(1);
-  expect(titles.filter((title) => title.startsWith("Claude 小号 3"))).toHaveLength(1);
+  // The classic view uses a heading and the compact card has a distinct front-face title.
+  const titles = cards.map(
+    (card) => card.querySelector("h2, .usage-limit-brand-name")?.textContent ?? "",
+  );
+  expect(titles.filter((title) => title.startsWith("Claude 示例甲"))).toHaveLength(1);
+  expect(titles.filter((title) => title.startsWith("Claude 示例乙"))).toHaveLength(1);
   expect(cards.filter((card) => card.id.startsWith("usage-limit-claudeAgent:"))).toHaveLength(2);
-  const timeline = cards.map((card) => card.textContent ?? "").join("");
-  expect(timeline).toContain("Claude 小号 3Lowest remaining 40%");
-  expect(timeline).toContain("Claude 小号 ProLowest remaining 90%");
+  if (screen.container.querySelector("[data-lv9-root]")) {
+    const remaining = (name: string) =>
+      cards[titles.indexOf(name)]
+        ?.querySelector("[data-usage-figure] [data-usage-value]")
+        ?.getAttribute("data-usage-value");
+    expect(remaining("Claude 示例乙")).toBe("40%");
+    expect(remaining("Claude 示例甲")).toBe("90%");
+  } else {
+    const timeline = cards.map((card) => card.textContent ?? "").join("");
+    expect(timeline).toContain("Claude 示例乙Lowest remaining 40%");
+    expect(timeline).toContain("Claude 示例甲Lowest remaining 90%");
+  }
 });

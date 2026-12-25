@@ -10,7 +10,8 @@ import * as Schema from "effect/Schema";
 import { previousUsageWindow } from "./usagePreviousWindow";
 import { useUsageDateFormat } from "./useUsageDateFormat";
 import { useUiText } from "~/i18n/useUiText";
-import { useNavigate } from "@tanstack/react-router";
+import { useNavigate, useLocation } from "@tanstack/react-router";
+import { locateResetCardAccount } from "./locateResetCardAccount";
 import { UsageMotion } from "./UsageMotion";
 import { usageReplayKey } from "./usageReplay";
 import { usageTableHeaders } from "./usageMetricPresentation";
@@ -29,8 +30,13 @@ import {
   type UsageProviderKind,
   type UsageSummaryInput,
 } from "@t3tools/contracts";
-import { CircleAlertIcon, ChevronDownIcon, InfoIcon, SlidersHorizontalIcon } from "lucide-react";
-import { useEffect, useEffectEvent, useRef, useState } from "react";
+import {
+  CircleAlertIcon,
+  ChevronDownIcon,
+  InfoIcon,
+  SlidersHorizontalIcon,
+} from "~/components/stardust-icons";
+import { useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
 import { settlePromise } from "@t3tools/client-runtime/state/runtime";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as Cause from "effect/Cause";
@@ -217,6 +223,7 @@ export function UsagePage() {
   const metric = preferences.metric === "disk" ? "cost" : preferences.metric;
   const showingLimits = metric === "limits";
   const navigate = useNavigate();
+  const reminderHash = useLocation({ select: (location) => location.hash });
   const [motionTick, setMotionTick] = useState(0);
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [limitsNow, setLimitsNow] = useState(() => Date.now());
@@ -225,7 +232,10 @@ export function UsagePage() {
   const [priceDialog, setPriceDialog] = useState<{ readonly model?: string } | null>(null);
   const [selectedEnvironmentIds, setSelectedEnvironmentIds] =
     useState<ReadonlySet<EnvironmentId> | null>(null);
-  const hiddenProviders = new Set(preferences.hiddenProviders);
+  const hiddenProviders = useMemo(
+    () => new Set(preferences.hiddenProviders),
+    [preferences.hiddenProviders],
+  );
   const { days: windowDays, window } = windowSelection;
   const isPast24Hours = windowDays === 1;
   const {
@@ -278,6 +288,23 @@ export function UsagePage() {
     if (nextMetric === "limits") setLimitsNow(Date.now());
     updatePreferences({ metric: nextMetric });
   };
+  const openReminderLimits = useEffectEvent(() => {
+    setSelectedEnvironmentIds(null);
+    if (hiddenProviders.has("codex")) {
+      updatePreferences({
+        metric: "limits",
+        hiddenProviders: [...hiddenProviders].filter((provider) => provider !== "codex"),
+      });
+    } else if (!showingLimits) {
+      selectMetric("limits");
+    }
+  });
+  useEffect(() => {
+    if (!reminderHash.startsWith("reset-card:")) return;
+    openReminderLimits();
+    const account = reminderHash.slice("reset-card:".length, reminderHash.lastIndexOf(":"));
+    return locateResetCardAccount(account);
+  }, [reminderHash]);
   const refreshLimits = (automatic = false) =>
     // Settled so the timestamp still advances when a refresh throws.
     settlePromise(() =>
@@ -737,10 +764,10 @@ function UsageOverview({
     setSelectedHour(null);
   }
   const [selectedModel, setSelectedModel] = useState<string | null>(null);
-  // V9 cost page: bar (default) or area chart, remembered per device.
+  // V9 cost page: area (default) or bar chart, remembered per device.
   const [costChartStyle, setCostChartStyle] = useLocalStorage(
     "t3.usage.costChartStyle",
-    "bar",
+    "area",
     COST_CHART_STYLE,
   );
   const [breakdown, setBreakdown] = useState<"model" | "project" | "time">("model");
@@ -887,6 +914,8 @@ function UsageOverview({
         ) : (
           <V9TokensDashboard
             merged={merged}
+            previous={previous}
+            priorEnvironments={prior.selectedEnvironments}
             selectedEnvironments={selectedEnvironments}
             environmentIds={ids}
             hiddenProviders={hiddenProviders}

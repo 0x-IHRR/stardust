@@ -37,7 +37,7 @@ import {
   PlusIcon,
   SmartphoneIcon,
   TerminalIcon,
-} from "lucide-react";
+} from "~/components/stardust-icons";
 import { msg, T, useGT, useLocale, useMessages, Var } from "gt-react";
 import { useEffect, useEffectEvent, useRef, useState, type ReactNode } from "react";
 
@@ -98,9 +98,14 @@ import {
 import { terminalEnvironment } from "../../state/terminal";
 import { useThreadRunningTerminalIds } from "../../state/terminalSessions";
 import { useAtomCommand } from "../../state/use-atom-command";
+import { WelcomeClaudeSetup } from "./WelcomeClaudeSetup";
+import {
+  ProviderSetupSection,
+  configuredBinaryPath,
+  readAntigravityAuthMethod,
+} from "../settings/ProviderSetupSection";
 import { getProviderSummary } from "../settings/providerStatus";
 import { AddProviderInstanceDialog } from "../settings/AddProviderInstanceDialog";
-import { useDesktopCliCommand } from "../settings/CliCommandSettingsRow";
 import { CodexSetupSection } from "../settings/CodexSetupSection";
 import { readCodexSetupMode } from "../settings/CodexSetupSection.logic";
 import { TerminalViewport } from "../ThreadTerminalDrawer";
@@ -299,7 +304,6 @@ export function WelcomePage({
               <AgentsSection
                 environmentId={environmentId}
                 label={label}
-                isPrimary={isPrimary}
                 onImportSourceEnabled={() => scans[0]?.refresh()}
               />
               <ProjectsSection
@@ -449,12 +453,10 @@ const ACP_REGISTRY_DRIVER_KIND = ProviderDriverKind.make("acpRegistry");
 function AgentsSection({
   environmentId,
   label,
-  isPrimary,
   onImportSourceEnabled,
 }: {
   readonly environmentId: EnvironmentId;
   readonly label: string;
-  readonly isPrimary: boolean;
   // The project scan only reads agents that are on, so turning one on can find more history.
   readonly onImportSourceEnabled: () => void;
 }) {
@@ -470,6 +472,7 @@ function AgentsSection({
   const [moreOpen, setMoreOpen] = useState<boolean | null>(null);
   const [addingProvider, setAddingProvider] = useState(false);
   const [codexSetupId, setCodexSetupId] = useState<ProviderInstanceId | null>(null);
+  const [inlineSetupId, setInlineSetupId] = useState<ProviderInstanceId | null>(null);
   const [cliTerminalFor, setCliTerminalFor] = useState<ProviderInstanceId | null>(null);
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- asks the environment to refresh its provider list when the environment changes
@@ -481,6 +484,30 @@ function AgentsSection({
   // status can be wrong, so this waits for the checks, and a later check never closes it.
   if (moreOpen === null && !checking && found.length === 0) setMoreOpen(true);
   const showMore = moreOpen ?? false;
+  const listed = [...found, ...available];
+  const primaryAgents = ["claudeAgent", "codex", "antigravity"].flatMap((driver) => {
+    const candidates = listed.filter((provider) => provider.driver === driver);
+    const primary = candidates.find((provider) => provider.instanceId === driver) ?? candidates[0];
+    return primary === undefined ? [] : [primary];
+  });
+  const primaryIds = new Set(primaryAgents.map((provider) => provider.instanceId));
+  const visibleFound = [
+    ...primaryAgents,
+    ...found.filter((provider) => !primaryIds.has(provider.instanceId)),
+  ];
+  const moreAgents = available.filter((provider) => !primaryIds.has(provider.instanceId));
+  const inlineProvider = listed.find((provider) => provider.instanceId === inlineSetupId);
+  if (
+    inlineProvider !== undefined &&
+    welcomeAgentState(inlineProvider, serverConfig?.settings) === "ready"
+  ) {
+    setInlineSetupId(null);
+  }
+  const canShowInlineSetup = (provider: ServerProvider) =>
+    (provider.driver === "claudeAgent" || provider.driver === "antigravity") &&
+    (provider.installed
+      ? provider.setup?.canAuthenticate === true
+      : provider.setup?.canInstall === true);
   const acpAllowed = isManagedDriverAllowed(serverConfig?.managedPolicy, ACP_REGISTRY_DRIVER_KIND);
   const stateOf = (provider: ServerProvider) => welcomeAgentState(provider, serverConfig?.settings);
   const needsInstallOrSignIn = (provider: ServerProvider) => {
@@ -615,7 +642,28 @@ function AgentsSection({
           variant="outline"
           aria-label={gt("Set up: {agent}", { agent: name })}
           aria-expanded={open}
-          onClick={() => setCodexSetupId(open ? null : provider.instanceId)}
+          onClick={() => {
+            setInlineSetupId(null);
+            setCodexSetupId(open ? null : provider.instanceId);
+          }}
+        >
+          <T>Set up</T>
+        </Button>
+      );
+    }
+    if (canShowInlineSetup(provider)) {
+      const open = inlineSetupId === provider.instanceId;
+      return (
+        <Button
+          size="xs"
+          variant="outline"
+          aria-label={gt("Set up: {agent}", { agent: name })}
+          aria-expanded={open}
+          disabled={!canManageProviders || serverConfig === null}
+          onClick={() => {
+            setCodexSetupId(null);
+            setInlineSetupId(open ? null : provider.instanceId);
+          }}
         >
           <T>Set up</T>
         </Button>
@@ -660,7 +708,7 @@ function AgentsSection({
 
   return (
     <WelcomeSection title={gt("Agents")}>
-      {found.map((provider) => (
+      {visibleFound.map((provider) => (
         <AgentRow
           key={provider.instanceId}
           provider={provider}
@@ -680,54 +728,92 @@ function AgentsSection({
           {note}
         </p>
       ))}
-      <Collapsible open={showMore} onOpenChange={setMoreOpen}>
-        <CollapsibleTrigger className="group flex min-h-10 w-full items-center gap-3 rounded-md text-left outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset">
-          <RowIcon>
-            <PlusIcon className="size-4" />
-          </RowIcon>
-          <span
-            className={cn(
-              "text-sm group-hover:text-foreground",
-              found.length > 0 ? "text-muted-foreground" : "text-foreground",
-            )}
-          >
-            {found.length > 0 ? gt("Add more agents") : gt("Set up an agent")}
-          </span>
-          {showMore ? null : <AgentLogoStack providers={available} acp={acpAllowed} />}
-          <ChevronDownIcon className="ml-auto size-4 text-muted-foreground group-data-panel-open:rotate-180" />
-        </CollapsibleTrigger>
-        <CollapsiblePanel>
-          <div className="grid grid-cols-1 gap-x-8 sm:grid-cols-2">
-            {available.map((provider) => (
-              <AgentRow
-                key={provider.instanceId}
-                provider={provider}
-                state={stateOf(provider)}
-                compact
-                action={actionFor(provider)}
-              />
-            ))}
-          </div>
-          {acpAllowed ? (
-            <div className="flex min-h-9 items-center gap-3">
-              <RowIcon>
-                <ACPRegistryIcon className="size-4" />
-              </RowIcon>
-              <span className="min-w-0 flex-1 text-sm text-muted-foreground">
-                <T>More agents in the ACP Registry</T>
-              </span>
-              <Button
-                size="xs"
-                variant="outline"
-                disabled={!canManageProviders}
-                onClick={() => setAddingProvider(true)}
-              >
-                <T>Browse</T>
-              </Button>
+      {moreAgents.length > 0 || acpAllowed ? (
+        <Collapsible open={showMore} onOpenChange={setMoreOpen}>
+          <CollapsibleTrigger className="group flex min-h-10 w-full items-center gap-3 rounded-md text-left outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset">
+            <RowIcon>
+              <PlusIcon className="size-4" />
+            </RowIcon>
+            <span
+              className={cn(
+                "text-sm group-hover:text-foreground",
+                found.length > 0 ? "text-muted-foreground" : "text-foreground",
+              )}
+            >
+              {found.length > 0 ? gt("Add more agents") : gt("Set up an agent")}
+            </span>
+            {showMore ? null : <AgentLogoStack providers={moreAgents} acp={acpAllowed} />}
+            <ChevronDownIcon className="ml-auto size-4 text-muted-foreground group-data-panel-open:rotate-180" />
+          </CollapsibleTrigger>
+          <CollapsiblePanel>
+            <div className="grid grid-cols-1 gap-x-8 sm:grid-cols-2">
+              {moreAgents.map((provider) => (
+                <AgentRow
+                  key={provider.instanceId}
+                  provider={provider}
+                  state={stateOf(provider)}
+                  compact
+                  action={actionFor(provider)}
+                />
+              ))}
             </div>
-          ) : null}
-        </CollapsiblePanel>
-      </Collapsible>
+            {acpAllowed ? (
+              <div className="flex min-h-9 items-center gap-3">
+                <RowIcon>
+                  <ACPRegistryIcon className="size-4" />
+                </RowIcon>
+                <span className="min-w-0 flex-1 text-sm text-muted-foreground">
+                  <T>More agents in the ACP Registry</T>
+                </span>
+                <Button
+                  size="xs"
+                  variant="outline"
+                  disabled={!canManageProviders}
+                  onClick={() => setAddingProvider(true)}
+                >
+                  <T>Browse</T>
+                </Button>
+              </div>
+            ) : null}
+          </CollapsiblePanel>
+        </Collapsible>
+      ) : null}
+      {inlineProvider !== undefined &&
+      serverConfig !== null &&
+      stateOf(inlineProvider) !== "ready" ? (
+        <div
+          key={inlineProvider.instanceId}
+          ref={revealOnMount}
+          className="mt-2 rounded-md border p-3"
+        >
+          {inlineProvider.driver === "claudeAgent" ? (
+            <WelcomeClaudeSetup
+              environmentId={environmentId}
+              environmentLabel={label}
+              provider={inlineProvider}
+              readOnly={!canManageProviders}
+              platform={serverConfig.environment.platform.os}
+              onOpenTerminal={canOperateTerminal ? () => openTerminal(inlineProvider) : undefined}
+            />
+          ) : (
+            <ProviderSetupSection
+              environmentId={environmentId}
+              environmentLabel={label}
+              instanceId={inlineProvider.instanceId}
+              provider={inlineProvider}
+              binaryPath={configuredBinaryPath(
+                serverConfig.settings.providerInstances[inlineProvider.instanceId]?.config,
+              )}
+              authMethod={readAntigravityAuthMethod(
+                serverConfig.settings.providerInstances[inlineProvider.instanceId]?.config,
+              )}
+              enabled={inlineProvider.enabled}
+              readOnly={!canManageProviders}
+              onEnable={() => void turnOn(inlineProvider)}
+            />
+          )}
+        </div>
+      ) : null}
       {codexSetupProvider !== null && serverConfig !== null ? (
         <div key={codexSetupProvider.instanceId} ref={revealOnMount} className="mt-2">
           <OnboardingCodexSetup
@@ -740,7 +826,6 @@ function AgentsSection({
           />
         </div>
       ) : null}
-      {isPrimary ? <CliPathSetup /> : null}
       {terminalSession !== null ? (
         <AgentInstallTerminal
           key={`${terminalSession.environmentId}:${terminalSession.providerInstanceId}:${terminalSession.driver}`}
@@ -1997,37 +2082,5 @@ function ImportRowMeta({
       <span className="text-right">{threadCount}</span>
       <span className="text-right whitespace-nowrap">{age}</span>
     </span>
-  );
-}
-
-/** The desktop app links `t3` on a fresh install; this puts its folder on PATH when it is not. */
-function CliPathSetup() {
-  const { state, busy, run } = useDesktopCliCommand();
-  const setup = state?.pathSetup;
-  if (!setup) return null;
-  return (
-    <div className="flex min-h-10 items-center gap-3">
-      <RowIcon>
-        <TerminalIcon className="size-4" />
-      </RowIcon>
-      <p className="min-w-0 flex-1 text-sm text-muted-foreground">
-        {setup.added ? (
-          <T>
-            Added to <Var>{setup.file}</Var>. Open a new terminal to use{" "}
-            <code className="font-mono">t3</code>.
-          </T>
-        ) : (
-          <T>
-            Use <code className="font-mono">t3</code> from any terminal. Adds one line to{" "}
-            <Var>{setup.file}</Var>.
-          </T>
-        )}
-      </p>
-      {setup.added ? null : (
-        <Button size="xs" variant="outline" disabled={busy} onClick={() => run("addToPath")}>
-          <T>Add to PATH</T>
-        </Button>
-      )}
-    </div>
   );
 }

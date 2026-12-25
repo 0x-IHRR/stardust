@@ -1,4 +1,4 @@
-import { ProviderDriverKind } from "@t3tools/contracts";
+import { ProviderDriverKind, EnvironmentId, ProviderInstanceId } from "@t3tools/contracts";
 import { useState } from "react";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
@@ -95,8 +95,8 @@ function Persisted() {
   );
 }
 const twoClaude: readonly QuotaAccount[] = [
-  ["pro2", "Claude 小号 Pro 的一个特别长的实例名称用来检验省略显示", 10],
-  ["pro3", "Claude 小号 3", 60],
+  ["pro2", "Claude 示例甲 的一个特别长的实例名称用来检验省略显示", 10],
+  ["pro3", "Claude 示例乙", 60],
 ].map(([instance, name, used], index) => ({
   ...accounts[1]!,
   id: String(instance),
@@ -202,11 +202,13 @@ describe("quota topbar interactions", () => {
       <Harness at={at} fresh={[reading]} initialPreferences={preferences} />
     );
     await using screen = await render(view(now, account));
-    const chip = screen.getByRole("button", { name: /Claude 小号 3.*%/ });
-    await expect.element(chip).toMatchTextContent(/Claude 小号 3.*40%/);
+    const chip = screen.getByRole("button", { name: /Claude 示例乙.*%/ });
+    await expect.element(chip).toMatchTextContent(/3 号.*40%/);
+    // The tooltip and label are one short line: name once, the window, what is left.
+    await expect.element(chip).toHaveAttribute("aria-label", "Claude 示例乙 · Weekly · 40% left");
     await screen.rerender(view(resetAt, account));
     await expect.element(chip).toHaveAttribute("data-stale", "true");
-    await expect.element(chip).toMatchTextContent(/Claude 小号 3.*40%/);
+    await expect.element(chip).toMatchTextContent(/3 号.*40%/);
     await expect.element(chip).not.toMatchTextContent(/Refresh due|Quota unavailable/i);
 
     await screen.rerender(
@@ -224,7 +226,7 @@ describe("quota topbar interactions", () => {
         },
       }),
     );
-    await expect.element(chip).toMatchTextContent(/Claude 小号 3.*98%/);
+    await expect.element(chip).toMatchTextContent(/3 号.*98%/);
     await expect.element(chip).not.toHaveAttribute("data-stale");
   });
   it("keeps unavailable distinct from zero and shows cached values with their read time", async () => {
@@ -409,7 +411,7 @@ it("tells two logins of one driver apart, follows the open thread's login and fa
   await using screen = await render(<Following current={null} />);
   const chips = () => [...screen.container.querySelectorAll("[data-quota-id]")];
   expect(chips().map((chip) => chip.getAttribute("data-quota-id"))).toEqual(["pro2"]);
-  expect(chips()[0]!.getAttribute("aria-label")).toContain("Claude 小号 Pro 的一个特别长");
+  expect(chips()[0]!.getAttribute("aria-label")).toContain("Claude 示例甲 的一个特别长");
   expect(chips()[0]!.getAttribute("aria-label")).toContain("Claude");
   const name = chips()[0]!.querySelector<HTMLElement>("[data-quota-name]")!;
   expect(name.scrollWidth).toBeGreaterThan(name.clientWidth);
@@ -455,7 +457,7 @@ it("implements V9 Plan A Apple quiet mode, focused-row switch, and active-chip t
     {
       ...accounts[1]!,
       id: "claude",
-      title: "Claude 小号 3",
+      title: "Claude 示例乙",
       alias: "Claude Pro",
       limits: {
         checkedAt: new Date(now).toISOString(),
@@ -505,7 +507,7 @@ it("implements V9 Plan A Apple quiet mode, focused-row switch, and active-chip t
     await vi.waitFor(() => {
       expect(popup.hasAttribute("data-open")).toBe(true);
       expect(popup.querySelector("[data-focused]")?.getAttribute("aria-label")).toContain(
-        "Claude 小号 3",
+        "Claude 示例乙",
       );
       // Chips sort by remaining quota, so compare against where the chips actually sit.
       const claudeRight =
@@ -528,4 +530,80 @@ it("implements V9 Plan A Apple quiet mode, focused-row switch, and active-chip t
     if (before === null) root.removeAttribute("data-theme-id");
     else root.setAttribute("data-theme-id", before);
   }
+});
+
+describe("the workbench capsule", () => {
+  it("follows one active login, shows its speed, and keeps every source reachable", async () => {
+    applyThemePalette("stardust", "light");
+    // A long name must shrink before the percentage, even with the Fast warning.
+    const many: readonly QuotaAccount[] = accounts.map((account, index) => ({
+      ...account,
+      title: index === 1 ? "Claude 82 号 · 一个很长很长的实例名称" : account.title,
+      instances: [
+        {
+          environmentId: EnvironmentId.make("local"),
+          instanceId: ProviderInstanceId.make("instance-" + index),
+        },
+      ],
+    }));
+    const prefs: QuotaPreferences = {
+      ...DEFAULT_QUOTA_PREFERENCES,
+      pinsEdited: true,
+      pins: ["0", "1", "2", "3"],
+    };
+    await using _screen = await render(
+      <div data-capsule-slot="" style={{ display: "flex", width: "196px" }}>
+        <div style={{ flex: "1 1 auto", minWidth: 0 }}>
+          <QuotaTopbarView
+            accounts={many}
+            current={{ environmentId: "local", instanceId: "instance-1" }}
+            modelLabel="Selected model"
+            fast
+            now={now}
+            preferences={prefs}
+            onPreferences={noop}
+            onRefresh={noop}
+            onUsage={noop}
+            variant="workdesk"
+          />
+        </div>
+      </div>,
+    );
+    const capsule = document.querySelector<HTMLElement>(
+      '[data-quota-topbar][data-variant="workdesk"]',
+    )!;
+    expect(capsule).not.toBeNull();
+    const slot = document.querySelector("[data-capsule-slot]")!.getBoundingClientRect();
+    const box = capsule.getBoundingClientRect();
+    expect(box.right).toBeLessThanOrEqual(slot.right + 0.5);
+    expect(capsule.scrollWidth).toBeLessThanOrEqual(capsule.clientWidth);
+    const chips = [...capsule.querySelectorAll<HTMLElement>("[data-quota-id]")];
+    expect(chips).toHaveLength(1);
+    expect(chips[0]?.dataset.quotaId).toBe("1");
+    expect(chips[0]?.querySelector("[data-quota-fast]")).not.toBeNull();
+    for (const chip of chips) {
+      const rect = chip.getBoundingClientRect();
+      expect(rect.left).toBeGreaterThanOrEqual(box.left - 0.5);
+      expect(rect.right).toBeLessThanOrEqual(box.right + 0.5);
+      // The ring, account and weekly balance must all stay within the available width.
+      expect(chip.querySelector("[data-small] svg, [data-small] img")).not.toBeNull();
+      expect(chip.querySelector("[data-quota-remaining]")?.textContent).toContain("62%");
+      const name = chip.querySelector<HTMLElement>("[data-quota-name]")!;
+      expect(getComputedStyle(name).textOverflow).toBe("ellipsis");
+      expect(name.getBoundingClientRect().right).toBeLessThanOrEqual(rect.right + 0.5);
+    }
+    // Rings are grey while the quota is healthy.
+    for (const ring of capsule.querySelectorAll<HTMLElement>("[data-small]")) {
+      expect(getComputedStyle(ring).backgroundImage).not.toMatch(/rgb\((52, 199, 89|48, 209, 88)/);
+    }
+    await userEvent.click(chips[0]!);
+    await vi.waitFor(() => {
+      const detail = document.querySelector('[data-workdesk-quota-detail="1"]');
+      expect(detail?.textContent).toContain("Selected model");
+      expect(detail?.querySelector('[data-quota-window="session"]')?.textContent).toContain("72%");
+      expect(detail?.querySelector('[data-quota-window="weekly"]')?.textContent).toContain("62%");
+      expect(detail?.querySelectorAll("[data-quota-reset-line]")).toHaveLength(2);
+      expect(detail?.querySelector("[data-workdesk-full-usage]")).not.toBeNull();
+    });
+  });
 });

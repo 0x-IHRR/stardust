@@ -283,7 +283,14 @@ export function syncBrowserChromeTheme() {
   const themeChromeColor = root.dataset.themeId
     ? normalizeThemeColor(getComputedStyle(root).getPropertyValue("--app-chrome-background"))
     : null;
+  // The workbench paints its own window (DESIGN.md surface-window #EDEEF2, workdeskGlass.css);
+  // the inline colour here must not cover it with the theme's flat canvas.
+  const workbenchWindow =
+    root.dataset.workbench === "orca"
+      ? normalizeThemeColor(getComputedStyle(root).getPropertyValue("--lg-window-base"))
+      : null;
   const backgroundColor =
+    workbenchWindow ??
     themeChromeColor ??
     normalizeThemeColor(getComputedStyle(resolveBrowserChromeSurface()).backgroundColor) ??
     normalizeThemeColor(getComputedStyle(document.body).backgroundColor);

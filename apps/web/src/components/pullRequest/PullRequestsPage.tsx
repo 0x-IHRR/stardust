@@ -23,7 +23,7 @@ import type {
 } from "@t3tools/contracts";
 import { useAtomValue } from "@effect/atom-react";
 import { useNavigate, useSearch } from "@tanstack/react-router";
-import { ArrowDownUpIcon, LayersIcon, Plug2Icon } from "lucide-react";
+import { ArrowDownUpIcon, LayersIcon, Plug2Icon } from "~/components/stardust-icons";
 import { msg, T, useGT, useMessages } from "gt-react";
 
 import { m } from "~/i18n/messages";
@@ -1448,7 +1448,7 @@ export function PullRequestsPage() {
         className={cn(
           "shrink-0",
           rightPanelState.isOpen ? "-ml-3 w-0" : "w-7 sm:w-5",
-          panelAnimationsActive && "transition-[width,margin] ease-out",
+          panelAnimationsActive && "transition-[width,margin] ease-standard",
         )}
         style={
           panelAnimationsActive

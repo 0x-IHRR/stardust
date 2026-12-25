@@ -36,6 +36,7 @@ import packageJson from "../../package.json" with { type: "json" };
 import { parseBearerToken } from "../auth/EnvironmentAuth.ts";
 import * as SessionStore from "../auth/SessionStore.ts";
 import * as ServerConfig from "../config.ts";
+import { workJournalInstructions } from "../orchestration-v2/WorkJournal.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as DeviceService from "../device/DeviceService.ts";
 import * as HtmlRender from "../htmlRender/HtmlRender.ts";
@@ -56,6 +57,8 @@ import { compactT3McpToolOutput } from "@t3tools/shared/toolOutput";
 import * as McpProviderSessions from "@t3tools/provider-core/server/McpProviderSessions";
 import { MCP_TOOL_EXPOSURE_HEADER } from "@t3tools/provider-core/server/mcpSession";
 import * as OrchestratorMcpService from "./OrchestratorMcpService.ts";
+import * as OrganizationStore from "../organization/OrganizationStore.ts";
+import * as OrganizationOwnership from "../organization/OrganizationOwnership.ts";
 import { PreviewControlsToolkit } from "./toolkits/previewControls/tools.ts";
 import * as PreviewControlsHandlers from "./toolkits/previewControls/handlers.ts";
 import * as FeedbackHandlers from "./toolkits/feedback/handlers.ts";
@@ -300,6 +303,7 @@ const makeMcpAuthMiddleware = Effect.gen(function* () {
   );
   const pullRequests = yield* Effect.serviceOption(PullRequestService.PullRequestService);
   const projections = yield* Effect.serviceOption(ProjectionStore.ProjectionStoreV2);
+  const organization = yield* Effect.serviceOption(OrganizationStore.OrganizationStore);
   const sessions = yield* Effect.serviceOption(SessionStore.SessionStore);
   // Auth runs once per request, so a response that streams on ends when the outside client's
   // session is revoked or expires. `events/stream` ends itself first with
@@ -377,8 +381,22 @@ const makeMcpAuthMiddleware = Effect.gen(function* () {
       limited.thread === undefined
         ? undefined
         : yield* Cache.get(forgeOfThread, limited.thread.threadId);
+    const orgBotThread =
+      limited.thread !== undefined && Option.isSome(organization) && Option.isSome(projections)
+        ? yield* organization.value.read.pipe(
+            Effect.flatMap((state) =>
+              OrganizationOwnership.findOwner(
+                state.workItems,
+                limited.thread!.threadId,
+                projections.value.getThreadShell,
+              ),
+            ),
+            Effect.map((owner) => owner !== null && owner.status !== "cancelled"),
+          )
+        : false;
     return {
       ...limited,
+      orgBotThread,
       linkedEnvironments,
       agentFeedback,
       workflows,
@@ -1325,10 +1343,14 @@ export const layerInProcessMcpServer = McpServer.middleware<{
   { global: true },
 ).pipe(Layer.provideMerge(McpServer.McpServer.layer));
 
-export const layerMcpTransport = <RA, RE, RR>(registrations: Layer.Layer<RA, RE, RR>) =>
+export const layerMcpTransport = <RA, RE, RR>(
+  registrations: Layer.Layer<RA, RE, RR>,
+  instructions?: string,
+) =>
   McpServer.layerHttp({
     name: "T3 Code",
     version: packageJson.version,
+    instructions,
     path: MCP_HTTP_PATH,
     protocols: mcpProtocols,
     allowSessionTermination: true,
@@ -1376,19 +1398,36 @@ const layerToolExposure = Layer.effect(
   }),
 );
 
+const reviewTools = new Set([
+  "org_report_round",
+  "preview_status",
+  "preview_open",
+  "preview_snapshot",
+  "preview_wait_for",
+  "device_list",
+  "device_screenshot",
+  "pull_request_read",
+  "ci_logs",
+  "issue_read",
+]);
 /**
  * A provider session that sends `MCP_TOOL_EXPOSURE_HEADER: deferred` lists only
- * the direct tools and what its `tool_search` calls loaded. Calls are never
- * gated, and every other client lists everything but `tool_search`.
+ * the direct tools and what its `tool_search` calls loaded. Deferral alone never
+ * gates calls. Assignment scope, however, applies to both listing and invocation.
  */
 const layerDeferredListing = McpServer.visibility(
   Effect.gen(function* () {
     const exposure = yield* McpToolExposure.McpToolExposure;
     // Untraced: it runs once per tool on every list request.
     return Effect.fnUntraced(function* ({ method, target, headers }: McpServer.MiddlewareOptions) {
+      if (method !== "tools/list" && method !== "tools/call") return true;
+      const scope = Option.getOrUndefined(
+        yield* Effect.serviceOption(McpInvocationContext.McpInvocationContext),
+      );
+      if (scope?.deliveryScope === "local") return target === "org_report_round";
+      if (scope?.deliveryScope === "review") return reviewTools.has(target);
       if (method !== "tools/list") return true;
-      const scope = yield* Effect.serviceOption(McpInvocationContext.McpInvocationContext);
-      const providerSessionId = Option.getOrUndefined(scope)?.thread?.providerSessionId;
+      const providerSessionId = scope?.thread?.providerSessionId;
       if (headers[MCP_TOOL_EXPOSURE_HEADER] !== "deferred" || providerSessionId === undefined) {
         return target !== McpToolExposure.TOOL_SEARCH;
       }
@@ -1465,6 +1504,13 @@ export const layerMilestoneEvents = Layer.effectDiscard(
   Layer.provide(layerWebhookTransport),
 );
 
-export const layer = layerMcpTransport(
-  Layer.mergeAll(layerTools, layerToolSearch, layerMilestoneEvents),
+export const layer = Layer.unwrap(
+  Effect.gen(function* () {
+    const { stateDir } = yield* ServerConfig.ServerConfig;
+    const path = yield* Path.Path;
+    return layerMcpTransport(
+      Layer.mergeAll(layerTools, layerToolSearch, layerMilestoneEvents),
+      workJournalInstructions(path.join(stateDir, "journal")),
+    );
+  }),
 ).pipe(Layer.provide(ArtifactWall.layer));

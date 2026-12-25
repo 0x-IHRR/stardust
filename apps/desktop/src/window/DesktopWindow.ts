@@ -1,4 +1,5 @@
 import * as Clock from "effect/Clock";
+import * as Config from "effect/Config";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
@@ -49,6 +50,7 @@ import * as DesktopClientSettings from "../settings/DesktopClientSettings.ts";
 import * as ElectronApp from "../electron/ElectronApp.ts";
 import { m } from "../i18n/messages.ts";
 import * as DesktopRendererHistory from "../telemetry/DesktopRendererHistory.ts";
+import { serveQaWindowCapture } from "./QaWindowCapture.ts";
 import { makeQuitShortcutHandler } from "./QuitHold.ts";
 import { copyContextMenuImage } from "./ContextMenuImage.ts";
 import { installMainWindowRemoteRequestHeaderPolicy } from "./RemoteRequestHeaders.ts";
@@ -1071,6 +1073,24 @@ export const make = Effect.gen(function* () {
         }),
       );
     });
+
+    const qaCaptureSocket = yield* Config.String("STARDUST_QA_CAPTURE_SOCKET").pipe(
+      Config.option,
+      Effect.orElseSucceed(() => Option.none<string>()),
+    );
+    const qaProfile = yield* Config.String("T3CODE_DESKTOP_USER_DATA_DIR").pipe(
+      Config.option,
+      Effect.orElseSucceed(() => Option.none<string>()),
+    );
+    if (
+      environment.platform === "darwin" &&
+      Option.isSome(qaCaptureSocket) &&
+      Option.exists(qaProfile, (profile) => profile.trim() !== "")
+    ) {
+      serveQaWindowCapture(window, qaCaptureSocket.value, (error) =>
+        runFork(logWindowWarning("QA window capture", { error: String(error) })),
+      );
+    }
 
     const revealSubscribers: RevealSubscription[] = [(fire) => window.once("ready-to-show", fire)];
     if (environment.platform === "linux") {

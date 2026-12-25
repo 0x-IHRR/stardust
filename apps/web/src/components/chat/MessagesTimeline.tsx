@@ -6,6 +6,7 @@ import type { ThreadRunSummary } from "@t3tools/client-runtime/state/models";
 import { threadErrorText } from "@t3tools/client-runtime/state/threads";
 import { threadEnvironment } from "../../state/threads";
 import { useAtomCommand } from "../../state/use-atom-command";
+import { OrgRunRoundCards } from "../organization/OrgThread";
 import type { ToolCallDiffTarget } from "../../diffPanelStore";
 
 import { AudioPreviewUnmountContext } from "../files/AudioPreview";
@@ -67,7 +68,7 @@ import {
   Minimize2Icon,
   ChevronDownIcon,
   ChevronRightIcon,
-} from "lucide-react";
+} from "~/components/stardust-icons";
 import { Skeleton } from "../ui/skeleton";
 import { ExpandedImagePreview } from "./ExpandedImagePreview";
 import {
@@ -103,6 +104,7 @@ import { WorktreeSetupCard } from "./WorktreeSetupCard";
 import { useOpenPrLink } from "~/lib/openPullRequestLink";
 import { useMediaQuery } from "~/hooks/useMediaQuery";
 import { cn } from "~/lib/utils";
+import { LiveAssistantAvatar } from "../workdesk/AssistantAvatar";
 import { type TimestampFormat } from "@t3tools/contracts/settings";
 import { type HandoffTimelineRun } from "./V2LifecycleRow";
 import { TimelineSystemDivider } from "./TimelineSystemDivider";
@@ -164,7 +166,7 @@ function timelineListStateFor(identity: string): {
 }
 const TIMELINE_LIST_HEADER = <div className="h-3 sm:h-4" />;
 const TIMELINE_LIST_FADE_HEADER = (
-  <div className="h-[var(--workspace-titlebar-scroll-fade-height)]" />
+  <div className="h-[calc(var(--workspace-titlebar-scroll-fade-height)+var(--workspace-timeline-top-gap,0px))]" />
 );
 // A floating preview over the lower half of a narrow chat covers the timeline's last rows,
 // so the end must scroll them above it as it does for the composer.
@@ -262,6 +264,13 @@ interface MessagesTimelineProps {
   /** Which request is waiting, so a second one of the same kind is announced too. */
   awaitingRequestId?: string | null;
   footer?: ReactNode;
+  /** Shown above the first message, such as the chief's self-introduction. */
+  leadingContent?: ReactNode;
+  /**
+   * The chief's conversation reads as a chat: 星宝's rows sit on the left with its avatar on the
+   * first of a run, the user's messages on the right.
+   */
+  chiefChat?: boolean;
   listRef: React.RefObject<LegendListRef | null>;
   timelineEntries: ReadonlyArray<TimelineEntry>;
   latestRun: TimelineLatestRun | null;
@@ -378,6 +387,8 @@ const ConversationTimeline = memo(function ConversationTimeline({
   providerStarting = null,
   worktreeSetup = null,
   footer = null,
+  leadingContent = null,
+  chiefChat = false,
   onCancelWorktreeSetup,
   retryableWorkspacePreparationRunIds = EMPTY_RUN_IDS,
   onRetryWorkspacePreparation,
@@ -808,7 +819,8 @@ const ConversationTimeline = memo(function ConversationTimeline({
     !isWorking &&
     parentThreadLink === null &&
     historyControls === undefined &&
-    footer === null;
+    footer === null &&
+    leadingContent === null;
   const [listOpening, setListOpening] = useState<TimelineListOpening>(() =>
     nextListOpening({ mounted: false }, !showsEmptyState, listIdentityKey),
   );
@@ -1268,6 +1280,7 @@ const ConversationTimeline = memo(function ConversationTimeline({
       {parentThreadLink === null ? listHeaderLeadingContent : null}
       {historyControls ? <TimelineHistoryControl {...historyControls} /> : null}
       {parentThreadLink !== null ? listHeaderLeadingContent : null}
+      {leadingContent}
     </>
   );
   const registerTimeline = canvas?.registerTimeline;
@@ -1394,6 +1407,9 @@ const ConversationTimeline = memo(function ConversationTimeline({
       return next;
     });
   });
+  const chiefAvatarRowIds = chiefChat
+    ? chiefAvatarRows(rows, leadingContent !== null)
+    : EMPTY_ROW_IDS;
   const renderItem = ({ item }: { item: MessagesTimelineRow }) => (
     <TimelineRowCtx value={sharedState}>
       <div
@@ -1409,7 +1425,11 @@ const ConversationTimeline = memo(function ConversationTimeline({
           data-timeline-root="true"
         >
           <AudioPreviewUnmountContext value={onAudioUnmount}>
-            <TimelineRowContent row={item} />
+            {chiefChat ? (
+              <ChiefChatRow row={item} avatar={chiefAvatarRowIds.has(item.id)} />
+            ) : (
+              <TimelineRowContent row={item} />
+            )}
           </AudioPreviewUnmountContext>
         </div>
       </div>
@@ -1647,6 +1667,14 @@ function timelineRowSpanIndices(
   return Array.from({ length: last - first + 1 }, (_, i) => first + i);
 }
 
+/** A Bot's 「本轮状态」 card after the reply that ended the run that reported it. */
+function RunRoundSlot({ runId }: { runId: string }) {
+  const ctx = use(TimelineRowCtx);
+  const threadId = ctx.threadRef?.threadId;
+  if (!threadId) return null;
+  return <OrgRunRoundCards threadId={threadId} runId={runId} />;
+}
+
 function keyExtractor(item: MessagesTimelineRow) {
   return item.id;
 }
@@ -1659,6 +1687,42 @@ function getItemType(item: MessagesTimelineRow) {
   return lengthBucket < 2
     ? `message:${item.message.role}:${lengthBucket}`
     : `message:${item.message.id}`;
+}
+
+const EMPTY_ROW_IDS: ReadonlySet<string> = new Set();
+
+/**
+ * The rows that open a run of 星宝's lines in the chief's chat, and so carry its avatar. Work
+ * rows and the like do not break a run; only the user's own message does. The self-introduction
+ * counts as the run's first line when it leads the list.
+ */
+function chiefAvatarRows(rows: ReadonlyArray<MessagesTimelineRow>, introLeads: boolean) {
+  const ids = new Set<string>();
+  let inRun = introLeads;
+  for (const row of rows) {
+    if (row.kind === "message" && row.message.role === "user") {
+      inRun = false;
+    } else if (!inRun) {
+      ids.add(row.id);
+      inRun = true;
+    }
+  }
+  return ids;
+}
+
+function ChiefChatRow({ row, avatar }: { row: TimelineRow; avatar: boolean }) {
+  const own = row.kind === "message" && row.message.role === "user";
+  if (own) return <TimelineRowContent row={row} />;
+  return (
+    <div data-chief-chat-row="star">
+      {avatar ? (
+        <span data-chief-chat-avatar="">
+          <LiveAssistantAvatar bot={{ id: "bot-chief", isChief: true }} size={20} />
+        </span>
+      ) : null}
+      <TimelineRowContent row={row} />
+    </div>
+  );
 }
 
 const TimelineRowContent = memo(function TimelineRowContent({ row }: { row: TimelineRow }) {
@@ -1737,6 +1801,11 @@ const TimelineRowContent = memo(function TimelineRowContent({ row }: { row: Time
         <AssistantTimelineRow row={row} />
       ) : null}
       {row.kind === "assistant-meta" ? <AssistantMetaTimelineRow row={row} /> : null}
+      {((row.kind === "message" && row.message.role === "assistant" && row.showAssistantMeta) ||
+        row.kind === "assistant-meta") &&
+      row.message.runId ? (
+        <RunRoundSlot runId={row.message.runId} />
+      ) : null}
       {row.kind === "proposed-plan" ? <ProposedPlanTimelineRow row={row} /> : null}
       {row.kind === "html-render" ? <HtmlRenderTimelineRow row={row} /> : null}
       {row.kind === "sent-message" ? <SentMessageTimelineRow row={row} /> : null}

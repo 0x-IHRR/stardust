@@ -15,7 +15,7 @@ import {
   Trash2Icon,
   CircleCheckIcon,
   CircleIcon,
-} from "lucide-react";
+} from "~/components/stardust-icons";
 import { T, useGT } from "gt-react";
 import { type ReactNode, useRef, useState } from "react";
 import { settlePromise, squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";

@@ -105,10 +105,21 @@ it.each<{ focus: string; control: ReactNode; toggles: boolean }>([
   "digit shortcut with focus in $focus toggles an option: $toggles",
   async ({ control, toggles }) => {
     const onToggleOption = vi.fn();
+    const onAdvance = vi.fn();
     await using screen = await render(
       <>
         {control}
-        {panel(onToggleOption)}
+        <ComposerPendingUserInputPanel
+          pendingUserInputs={[prompt]}
+          cwd={undefined}
+          threadRef={threadRef}
+          respondingRequestIds={[]}
+          answers={{}}
+          questionIndex={0}
+          onToggleOption={onToggleOption}
+          onAdvance={onAdvance}
+          onDismiss={vi.fn()}
+        />
       </>,
     );
     await expect.element(screen.getByText("Incremental")).toBeVisible();
@@ -117,6 +128,9 @@ it.each<{ focus: string; control: ReactNode; toggles: boolean }>([
     await userEvent.keyboard("1");
 
     expect(onToggleOption.mock.calls).toEqual(toggles ? [["question", "Incremental"]] : []);
+    // A digit only marks the choice; sending it takes a click.
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    expect(onAdvance).not.toHaveBeenCalled();
   },
 );
 

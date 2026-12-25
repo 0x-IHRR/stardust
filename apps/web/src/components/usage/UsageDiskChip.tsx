@@ -3,7 +3,7 @@ import type { EnvironmentId } from "@t3tools/contracts";
 import { Link } from "@tanstack/react-router";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as Option from "effect/Option";
-import { HardDriveIcon } from "lucide-react";
+import { HardDriveIcon } from "~/components/stardust-icons";
 
 import { useUiText } from "~/i18n/useUiText";
 import { platformProfile } from "~/lib/PlatformProfile";

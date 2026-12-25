@@ -11,7 +11,7 @@ import {
   Minimize2Icon,
   PenLineIcon,
   UserLockIcon,
-} from "lucide-react";
+} from "~/components/stardust-icons";
 import { msg } from "gt-react";
 
 import type { MessageResolver } from "~/i18n/messages";

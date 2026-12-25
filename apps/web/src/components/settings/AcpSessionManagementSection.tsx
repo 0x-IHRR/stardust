@@ -30,6 +30,7 @@ import { Input } from "../ui/input";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
 import { toastManager } from "../ui/toast";
 import { SettingsRow } from "./settingsLayout";
+import { uiText } from "../../i18n";
 
 interface AcpSessionProject {
   readonly id: ProjectId;
@@ -269,7 +270,7 @@ function InstanceSessionManagement(
       gt('Permanently delete native ACP session "{session}"?', {
         session: session.title ?? session.sessionId,
       }),
-      { variant: "destructive" },
+      { variant: "destructive", confirmLabel: uiText("Delete conversation") },
     );
     if (
       generation !== projectGeneration.current ||
@@ -373,7 +374,7 @@ function InstanceSessionManagement(
       return;
     const confirmed = await ensureLocalApi().dialogs.confirm(
       gt('Disable ACP provider "{provider}"?', { provider: provider.providerId }),
-      { variant: "destructive" },
+      { variant: "destructive", confirmLabel: uiText("Disable") },
     );
     if (
       generation !== projectGeneration.current ||

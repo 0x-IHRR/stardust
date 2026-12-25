@@ -1,6 +1,6 @@
 import type { ProjectScript, ResolvedKeybindingsConfig } from "@t3tools/contracts";
 import { T, useGT } from "gt-react";
-import { SettingsIcon } from "lucide-react";
+import { SettingsIcon } from "~/components/stardust-icons";
 import { shortcutLabelForCommand } from "../../keybindings";
 import { commandForProjectScript } from "../../projectScripts";
 import { ScriptIcon } from "../projectScriptEditor";

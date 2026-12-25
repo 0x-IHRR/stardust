@@ -60,6 +60,9 @@ function AlertDialogPopup({
   portalContainer?: AlertDialogPrimitive.Portal.Props["container"];
 }) {
   const { popupRef, initialFocus } = useDialogActionInitialFocus();
+  // A dangerous confirmation has no default: the card itself takes focus, so Return presses nothing.
+  const initialFocusOrCard = (openType: string) =>
+    popupRef.current?.querySelector(".bg-destructive") ? popupRef.current : initialFocus(openType);
   const popup = useRender({
     ref: popupRef,
     render: (
@@ -67,12 +70,12 @@ function AlertDialogPopup({
         className={cn(
           DIALOG_POPUP_CLASS,
           variant === "usage-reset" && "usage-reset-dialog",
-          "row-start-2 max-h-full max-w-lg text-popover-foreground",
+          "row-start-2 max-h-full max-w-[340px] text-popover-foreground",
           bottomStickOnMobile && DIALOG_MOBILE_SHEET_CLASS,
           className,
         )}
         data-slot="alert-dialog-popup"
-        initialFocus={initialFocus}
+        initialFocus={initialFocusOrCard}
         render={renderRetainedPopup}
         {...props}
       />
@@ -93,10 +96,7 @@ function AlertDialogPopup({
 function AlertDialogHeader({ className, ...props }: React.ComponentProps<"div">) {
   return (
     <div
-      className={cn(
-        "flex min-h-0 flex-col gap-2 p-6 text-center max-sm:pb-4 sm:text-left",
-        className,
-      )}
+      className={cn("flex min-h-0 flex-col gap-1 p-4 pb-0 text-center sm:text-left", className)}
       data-slot="alert-dialog-header"
       {...props}
     />
@@ -113,9 +113,9 @@ function AlertDialogFooter({
   return (
     <div
       className={cn(
-        "flex flex-col-reverse gap-2 px-6 sm:flex-row sm:justify-end sm:rounded-b-[calc(var(--radius-2xl)-1px)]",
-        variant === "default" && "border-t bg-muted/72 py-4",
-        variant === "bare" && "pb-6",
+        "flex flex-col-reverse gap-2 px-4 pb-4 sm:flex-row sm:flex-wrap sm:justify-end",
+        variant === "default" && "pt-4",
+        variant === "bare" && "pt-4",
         className,
       )}
       data-slot="alert-dialog-footer"
@@ -127,7 +127,7 @@ function AlertDialogFooter({
 function AlertDialogTitle({ className, ...props }: AlertDialogPrimitive.Title.Props) {
   return (
     <AlertDialogPrimitive.Title
-      className={cn("wrap-anywhere shrink-0 font-semibold text-xl leading-snug", className)}
+      className={cn("wrap-anywhere shrink-0 font-semibold text-sm leading-5", className)}
       data-slot="alert-dialog-title"
       {...props}
     />
@@ -138,7 +138,7 @@ function AlertDialogDescription({ className, ...props }: AlertDialogPrimitive.De
   return (
     <AlertDialogPrimitive.Description
       className={cn(
-        "wrap-anywhere max-h-[min(24rem,60dvh)] min-h-0 overflow-y-auto overscroll-contain text-muted-foreground text-sm select-text",
+        "wrap-anywhere max-h-[min(24rem,60dvh)] min-h-0 overflow-y-auto overscroll-contain text-[13px] text-muted-foreground leading-[19px] select-text",
         className,
       )}
       data-slot="alert-dialog-description"

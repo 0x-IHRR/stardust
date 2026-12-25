@@ -17,6 +17,7 @@ import {
   THREAD_DETAILS_CARD_GAP,
   resolveThreadDetailsCardDensity,
 } from "./threadDetailsCardLayout";
+import { usePanelAnimationSettings, usePanelPresence } from "../../panelAnimations";
 import { observeResize } from "../../lib/observeResize";
 import { requestWorkspaceFocus } from "../../lib/workspaceFocus";
 
@@ -48,6 +49,14 @@ export function ThreadDetailsCard({
   );
   const popoverOpen = useRightPanelStore((state) =>
     selectThreadPanelOpen(state.threadPanelVisibilityByThreadKey, threadRef, "popover"),
+  );
+  const { active: animated, durationMs } = usePanelAnimationSettings();
+  const inlinePresence = usePanelPresence(
+    Boolean(placement) && inlineOpen,
+    null,
+    animated,
+    `${threadRef.environmentId}:${threadRef.threadId}`,
+    durationMs,
   );
   const measurementKey = `${threadRef.environmentId}:${threadRef.threadId}:${preferredPlacement?.width ?? "popup"}:${contentKey}`;
   const [measurements, setMeasurements] = useState({
@@ -148,20 +157,27 @@ export function ThreadDetailsCard({
         useRightPanelStore.getState().setThreadPanelOpen(threadRef, "popover", open);
       }}
     >
-      {placement && inlineOpen ? (
+      {placement && inlinePresence.present ? (
         <aside
           {...detailsArea}
           data-workspace-focus-key={`details:${threadRef.environmentId}:${threadRef.threadId}`}
-          // Skip the return transition to avoid overlapping the rising preview.
           className={cn(
             "absolute z-20",
-            topInset > 0 && "transition-[top] duration-150 ease-out motion-reduce:transition-none",
+            animated &&
+              "motion-safe:transition-[opacity,translate] motion-safe:duration-(--panel-animation-duration) motion-safe:ease-standard",
+            inlineOpen
+              ? animated && "motion-safe:starting:translate-x-2 motion-safe:starting:opacity-0"
+              : "pointer-events-none translate-x-2 opacity-0",
           )}
+          inert={!inlineOpen}
+          aria-hidden={!inlineOpen || undefined}
+          data-workspace-unavailable={!inlineOpen || undefined}
           style={{
             right: placement.right,
             top: placement.y,
             width: placement.width,
             maxHeight: height,
+            height: placement.right === 0 ? height : undefined,
           }}
           data-density={density}
           data-thread-details-panel="inline"

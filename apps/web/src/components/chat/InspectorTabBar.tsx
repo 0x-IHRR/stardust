@@ -8,10 +8,12 @@ export function InspectorTabBar({
   labels,
   value,
   onChange,
+  subtasksNeedAttention = false,
 }: {
   tabs: readonly InspectorTab[];
   labels: Record<InspectorTab, string>;
   value: InspectorTab;
+  subtasksNeedAttention?: boolean;
   onChange: (tab: InspectorTab) => void;
 }) {
   const index = Math.max(0, tabs.indexOf(value));
@@ -50,6 +52,14 @@ export function InspectorTabBar({
             aria-keyshortcuts={tab === "subtasks" ? "Alt+R" : undefined}
           >
             {labels[tab]}
+            {tab === "subtasks" && subtasksNeedAttention ? (
+              <span
+                className="size-1.5 rounded-full bg-warning"
+                data-subtask-tab-attention=""
+                data-thread-details-attention=""
+                aria-label={uiText("Needs your decision")}
+              />
+            ) : null}
           </Toggle>
         ))}
       </ToggleGroup>

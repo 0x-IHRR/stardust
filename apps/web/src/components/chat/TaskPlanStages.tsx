@@ -1,5 +1,5 @@
 import { useId, useState, type ReactNode } from "react";
-import { ChevronRightIcon } from "lucide-react";
+import { ChevronRightIcon } from "~/components/stardust-icons";
 
 import { useUiText } from "~/i18n/useUiText";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";

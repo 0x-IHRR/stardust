@@ -35,27 +35,107 @@ it("shows only child task rows and navigates into the child conversation", async
     parentNodeId: NodeId.make("parent"),
     origin: "app_owned" as const,
     createdBy: "agent" as const,
-    driver: ProviderDriverKind.make("codex"),
-    providerInstanceId: ProviderInstanceId.make("codex"),
+    driver: ProviderDriverKind.make("claudeAgent"),
+    providerInstanceId: ProviderInstanceId.make("sample-sub-a"),
     providerThreadId: null,
     childThreadId: ThreadId.make("child-thread"),
     nativeTaskRef: null,
     prompt: "Review",
     title: "复核配色",
-    model: null,
+    model: "claude-sonnet-5-5",
+    dispatchReason: { kind: "quota", window: "weekly", remainingPercent: 21 } as const,
     status: "waiting" as const,
     result: null,
     startedAt: null,
     completedAt: null,
     updatedAt: DateTime.makeUnsafe("2026-01-01T00:00:00Z"),
   };
+  const parent = { environmentId: env, threadId: task.threadId };
   await using screen = await render(
-    <SubtaskList tasks={[task]} environmentId={env} providers={[]} />,
+    <SubtaskList tasks={[task]} environmentId={env} parent={parent} />,
   );
   expect(screen.container.querySelector(".plan-capsule")).toBeNull();
   expect(screen.container.querySelector("details")).toBeNull();
+  expect(screen.container.textContent).toContain("Claude · claude-sonnet-5-5");
+  expect(screen.container.querySelector("[data-subtask-attention]")).toBeNull();
   await screen.getByRole("button", { name: /复核配色/ }).click();
   expect(screen.router?.state.location.pathname).toBe("/c64-local/child-thread");
-  await screen.rerender(<SubtaskList tasks={[]} environmentId={env} providers={[]} />);
+  expect(screen.router?.state.location.state.subtaskConversationParent).toEqual(parent);
+  const child = { environmentId: env, threadId: task.childThreadId };
+  const { RuntimeRequestId } = await import("@t3tools/contracts");
+  const approval = {
+    thread: child,
+    title: task.title,
+    approval: {
+      requestId: RuntimeRequestId.make("approval"),
+      requestKind: "command" as const,
+      createdAt: "2026-01-01T00:00:00Z",
+      detail: "Review the requested command",
+      responseCapability: "live" as const,
+    },
+  };
+  const state = (status: "failed" | "running" | "completed", title: string) => ({
+    ...task,
+    status,
+    title,
+    id: NodeId.make(status),
+    childThreadId: ThreadId.make(status),
+    result:
+      status === "failed"
+        ? "Files conflict ".repeat(32)
+        : status === "completed"
+          ? "Report ready"
+          : null,
+  });
+  await screen.rerender(
+    <SubtaskList
+      environmentId={env}
+      tasks={[
+        task,
+        state("failed", "Sync failed"),
+        state("running", "Inspect logs"),
+        state("completed", "Verify download"),
+      ]}
+      approvals={[approval]}
+      selectedThread={child}
+    />,
+  );
+  const panel = screen.container.querySelector("[data-subtask-panel]")!;
+  expect(panel.querySelectorAll("[data-subtask-attention]")).toHaveLength(2);
+  expect(panel.querySelector('[data-subtask-attention="approval"]')?.textContent).toContain(
+    "Review the requested command",
+  );
+  expect(panel.querySelector('[data-subtask-attention="failed"]')?.textContent).toContain(
+    "Files conflict",
+  );
+  expect([...panel.querySelectorAll("h3")].map((heading) => heading.textContent)).toEqual([
+    "Your decision2",
+    "Running",
+    "Completed",
+  ]);
+  const failure = panel.querySelector<HTMLElement>('[data-subtask-attention="failed"]')!;
+  const reason = failure.querySelector<HTMLElement>('[title^="Files conflict"]')!;
+  const hint = failure.querySelector<HTMLElement>(":scope > span[aria-hidden]")!;
+  for (const width of [240, 320, 480]) {
+    failure.style.width = width + "px";
+    const before = failure.getBoundingClientRect();
+    failure.querySelector("button")!.focus();
+    expect(reason.getBoundingClientRect().right).toBeLessThanOrEqual(
+      hint.getBoundingClientRect().left,
+    );
+    expect(failure.getBoundingClientRect().height).toBe(before.height);
+    expect(failure.scrollWidth).toBeLessThanOrEqual(failure.clientWidth);
+  }
+  const approvalRow = panel.querySelector('[data-subtask-attention="approval"]');
+  expect(approvalRow?.querySelector('[aria-current="true"]')?.textContent).toBe("复核配色");
+  expect(screen.getByRole("button", { name: "Approve", exact: true })).toBeDefined();
+  expect(panel.textContent).not.toContain("View subtask conversation");
+  const doneRow = panel.querySelector('[data-subtask-phase="done"]');
+  expect(doneRow?.textContent).toContain("Verify download");
+  expect(doneRow?.textContent).not.toContain("Report ready");
+  expect(doneRow?.textContent).not.toContain("Claude");
+  await screen.getByRole("button", { name: "Sync failed", exact: true }).click();
+  expect(screen.router?.state.location.pathname).toBe("/c64-local/failed");
+  await screen.rerender(<SubtaskList tasks={[]} environmentId={env} />);
   expect(screen.container.querySelector("section")).toBeNull();
 });

@@ -1,7 +1,13 @@
 import { useSyncExternalStore } from "react";
 
-export type InspectorTab = "artifacts" | "history" | "subtasks" | "project";
-const INSPECTOR_TABS: readonly InspectorTab[] = ["artifacts", "history", "subtasks", "project"];
+export type InspectorTab = "workitems" | "artifacts" | "history" | "subtasks" | "project";
+const INSPECTOR_TABS: readonly InspectorTab[] = [
+  "workitems",
+  "artifacts",
+  "history",
+  "subtasks",
+  "project",
+];
 export const INSPECTOR_TAB_STORAGE_KEY = "t3code:inspector-tab:v1";
 
 export function parseInspectorTab(raw: string | null): InspectorTab | null {

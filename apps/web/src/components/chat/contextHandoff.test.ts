@@ -41,6 +41,9 @@ describe("long conversation thresholds", () => {
     [{ ratio: 0.05, turns: 30 }, "reminder"],
     [{ items: 9999, relationshipToParent: "subagent" }, null],
     [{ turns: 30, relationshipToParent: "fork" }, "reminder"],
+    [{ botPrimaryConversation: true, items: 1500, turns: 50, ratio: 0.799 }, null],
+    [{ botPrimaryConversation: true, usedTokens: 250_000 }, null],
+    [{ botPrimaryConversation: true, ratio: 0.8 }, "strong"],
   ])("classifies %j", (change, expected) =>
     expect(longConversationLevel({ ...normal, ...change })).toBe(expected),
   );

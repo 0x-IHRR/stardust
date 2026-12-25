@@ -11,6 +11,10 @@ declare module "vite-plus/test/browser" {
     pointerDown: () => Promise<void>;
     /** Defined in vite.config.ts. Releases the primary button. */
     pointerUp: () => Promise<void>;
+    /** Defined in vite.config.ts. Emulates media features over CDP; an empty list clears them. */
+    emulateMediaFeatures: (
+      features: ReadonlyArray<{ readonly name: string; readonly value: string }>,
+    ) => Promise<void>;
   }
 }
 

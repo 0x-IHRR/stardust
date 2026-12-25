@@ -5800,5 +5800,21 @@
   "38961bce9cf48e02": "A política de {organization} não permite o Remote Connect.",
   "049fd36ad72b7398": "O servidor Stardust deste ambiente escolhe as versões das ferramentas de dispositivo para si e para seus hosts SSH. Atualize esse servidor para receber versões mais novas; atualizar só o navegador ou o app móvel não atualiza um servidor remoto.",
   "0e2ceaceae7e3f5c": "Esta sessão do ambiente não é mais válida (invalid_credential). Atualize a página ou feche e reabra o Stardust.",
-  "2fc4b63c22f481f6": "O acesso total ignora as aprovações, mas o agente ainda para em algumas verificações de segurança próprias que nenhuma configuração ignora, como uma exclusão cujo caminho ele não consegue verificar. O Stardust não consegue desativá-las, então confira a solicitação e aprove se for o que você espera."
+  "2fc4b63c22f481f6": "O acesso total ignora as aprovações, mas o agente ainda para em algumas verificações de segurança próprias que nenhuma configuração ignora, como uma exclusão cujo caminho ele não consegue verificar. O Stardust não consegue desativá-las, então confira a solicitação e aprove se for o que você espera.",
+  "5965b96c7e7ec5f9": "Mover para projeto…",
+  "ed0f68363d6a650e": "Caminho da pasta",
+  "33210107fb348111": "Alterar pasta do projeto",
+  "9de38077fe1024bc": "Escolher uma pasta de trabalho",
+  "f7739980ddc64032": "Usar pasta",
+  "0a0d49b37a1127f8": "Pasta de trabalho ausente",
+  "7a74461ddd09dff0": "Escolher pasta",
+  "f5aa29a99a170d33": "Continuar sem projeto",
+  "805fe7f0b74a8bb7": "Verificar novamente",
+  "ceec5143069d7e60": "Mover conversa para projeto",
+  "e947446ecadc4354": "Não foi possível alterar o espaço de trabalho.",
+  "24b1927fc2e8a7a9": "Mover conversa",
+  "0ee67c40e79362f8": "Pasta de trabalho ausente",
+  "2df76011417604dd": "Esta conversa continuará em uma pasta vazia. O histórico permanece aqui.",
+  "9ed416604a3e6a5f": "O histórico da conversa é mantido. Os arquivos ficam na pasta atual.",
+  "6837963e9a802a65": "Pasta atual"
 }

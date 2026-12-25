@@ -1,5 +1,5 @@
 import type { StorageTidySettings } from "@t3tools/contracts";
-import { MinusIcon, PlusIcon } from "lucide-react";
+import { MinusIcon, PlusIcon } from "~/components/stardust-icons";
 import { useState } from "react";
 
 import { useUiText } from "~/i18n/useUiText";

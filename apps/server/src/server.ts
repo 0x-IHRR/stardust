@@ -4,6 +4,7 @@ import * as StorageManagement from "./storageManagement.ts";
 import * as StorageTidy from "./storageTidyService.ts";
 import * as UsageProjectAttribution from "./usage/UsageProjectAttribution.ts";
 import * as ArtifactWallHttp from "./artifacts/http.ts";
+import * as McpServersHttp from "./mcp/http.ts";
 import * as ProviderEventLoggers from "@t3tools/provider-core/server/ProviderEventLoggers";
 import * as DatabaseMigrationProgress from "./persistence/DatabaseMigrationProgress.ts";
 import type { RelayManagedEndpointRuntimeConfig } from "@t3tools/contracts/relay";
@@ -43,6 +44,11 @@ import * as BackgroundPolicy from "./background/BackgroundPolicy.ts";
 import * as HostPowerMonitor from "./background/HostPowerMonitor.ts";
 import * as KeepAwake from "./background/KeepAwake.ts";
 import * as ServerConfig from "./config.ts";
+import * as OrganizationStore from "./organization/OrganizationStore.ts";
+import * as OrganizationClosure from "./organization/OrganizationClosure.ts";
+import * as OrganizationUsage from "./organization/OrganizationUsage.ts";
+import * as OrganizationPrompts from "./organization/OrganizationPrompts.ts";
+import * as OrganizationService from "./organization/OrganizationService.ts";
 import { withRootRequestSpans, withUntracedRequests } from "./http.ts";
 import * as ServerHttp from "./http.ts";
 import {
@@ -654,6 +660,14 @@ const layerTaskFolders = TaskFolders.layer.pipe(
 
 const layerOrchestrationV2Runtime = RuntimeLayer.layerProduction.pipe(
   Layer.provide(
+    OrganizationPrompts.layerForProvider.pipe(
+      Layer.provide(ProjectionStoreV2.layer),
+      Layer.provide(OrganizationStore.layer),
+    ),
+  ),
+  Layer.provide(OrganizationStore.layerToolAccess.pipe(Layer.provide(OrganizationStore.layer))),
+  Layer.provide(OrganizationPrompts.layer.pipe(Layer.provide(layerServerSettings))),
+  Layer.provide(
     WorkflowForge.layer.pipe(
       Layer.provide(layerIssueService),
       Layer.provide(layerPullRequestService),
@@ -927,6 +941,7 @@ const layerMakeRoutes = Layer.mergeAll(
     ServerHttp.layerDesktopReadinessProofRoute,
     ServerHttp.layerAssetRoute,
     ArtifactWallHttp.layer,
+    McpServersHttp.layer,
     ServerHttp.layerAttachmentUploadRoute,
     GuestHttp.layer,
     LinkThreadHttp.layer,
@@ -979,6 +994,14 @@ const layerMakeRoutes = Layer.mergeAll(
     ),
   ),
   Layer.provide(CloudSpeech.layer.pipe(Layer.provide(SecretResolver.layer))),
+  Layer.provide(
+    Layer.mergeAll(
+      OrganizationService.layer,
+      OrganizationStore.layerToolAccess,
+      OrganizationClosure.layerWorker.pipe(Layer.provide(RuntimeLayer.layerEventSink)),
+      OrganizationUsage.layerWorker,
+    ).pipe(Layer.provide(OrganizationPrompts.layer), Layer.provideMerge(OrganizationStore.layer)),
+  ),
   Layer.provide(layerServerSettings),
   Layer.provide(PreviewAutomationBroker.layer),
   Layer.provide(ServerSelfUpdate.layer.pipe(Layer.provide(layerDesktopAppUpdate))),

@@ -41,7 +41,12 @@ describe("model picker remaining quota", () => {
       modelPickerQuota({ checkedAt: new Date(now).toISOString(), windows: [] }, now),
     ).toBeNull();
     expect(modelPickerQuota(limits(NaN), now)).toBeNull();
-    expect(modelPickerQuota(limits(20), now + 11 * 60000)).toBeNull();
+    // This surface uses the same 30-minute freshness window as the quota capsule.
+    expect(modelPickerQuota(limits(20), now + 11 * 60_000)).toEqual({
+      label: "剩 80%",
+      low: false,
+    });
+    expect(modelPickerQuota(limits(20), now + 31 * 60_000)).toBeNull();
     expect(modelPickerQuota(limits(20), now + 86400000)).toBeNull();
     expect(
       modelPickerQuota(

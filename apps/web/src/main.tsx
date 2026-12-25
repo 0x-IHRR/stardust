@@ -10,6 +10,7 @@ import { isElectron } from "./env";
 import { startAppServices } from "./appInit";
 import { AppRoot } from "./AppRoot";
 import { whenLocaleReady } from "./i18n/runtime";
+import { dismissBootShell } from "./lib/bootShell";
 import { chunkLoadState } from "./lib/chunkReloadGuard";
 
 const stopTrackingKeyboardLayout = trackKeyboardLayout();
@@ -19,7 +20,28 @@ const router = startAppServices();
 
 const clerkPublishableKey = import.meta.env.VITE_CLERK_PUBLISHABLE_KEY as string | undefined;
 
-const app = <AppRoot router={router} />;
+// The boot layer stays up until React has committed the app and the browser has painted it.
+function BootShellDismisser() {
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- one finite hand-off from the boot layer to the committed app
+  React.useEffect(() => {
+    let release = 0;
+    const paint = requestAnimationFrame(() => {
+      release = requestAnimationFrame(dismissBootShell);
+    });
+    return () => {
+      cancelAnimationFrame(paint);
+      cancelAnimationFrame(release);
+    };
+  }, []);
+  return null;
+}
+
+const app = (
+  <>
+    <AppRoot router={router} />
+    <BootShellDismisser />
+  </>
+);
 
 // Split by runtime to keep Clerk out of local startup and clerk-js out of browser builds.
 const managedAuthShellModule =

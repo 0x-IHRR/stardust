@@ -12,7 +12,7 @@ import type {
   EnvironmentSpeechStatus,
 } from "@t3tools/contracts";
 import { useNavigate } from "@tanstack/react-router";
-import { CircleAlertIcon, MicIcon, RefreshCwIcon } from "lucide-react";
+import { CircleAlertIcon, MicIcon, RefreshCwIcon } from "~/components/stardust-icons";
 import { useEffect, useRef, useState } from "react";
 
 import { useClientSettings } from "../../hooks/useSettings";
@@ -150,7 +150,7 @@ export function VoiceInputSetup(props: {
                         className="h-1 overflow-hidden rounded-full bg-muted"
                       >
                         <div
-                          className="h-full bg-primary transition-[width] duration-200"
+                          className="h-full bg-primary transition-[width] duration-(--motion-enter)"
                           style={{ width: `${progress ?? 0}%` }}
                         />
                       </div>

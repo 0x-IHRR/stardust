@@ -100,3 +100,14 @@ export const desktopNetworkAccessStateAtom = createDesktopNetworkAccessStateAtom
 export function refreshDesktopNetworkAccessState(): void {
   appAtomRegistry.refresh(desktopNetworkAccessStateAtom);
 }
+
+/** A scan must use the current interfaces, even if Settings has a warm snapshot. */
+export async function readDesktopNetworkAccess(): Promise<DesktopNetworkAccessSnapshot> {
+  const bridge = getDesktopNetworkAccessBridge();
+  if (!bridge) throw new DesktopNetworkAccessUnavailableError();
+  const [serverExposureState, advertisedEndpoints] = await Promise.all([
+    bridge.getServerExposureState(),
+    bridge.getAdvertisedEndpoints(),
+  ]);
+  return { serverExposureState, advertisedEndpoints };
+}

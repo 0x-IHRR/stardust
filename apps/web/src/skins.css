@@ -4,9 +4,9 @@
  * enter springs, exit eases; idle threads run nothing. Skin art is static. */
 
 :root {
-  --skin-ease-out: cubic-bezier(0.22, 1, 0.36, 1);
-  --skin-ease-in-out: cubic-bezier(0.37, 0, 0.63, 1);
-  --skin-ease-in: cubic-bezier(0.55, 0, 1, 0.45);
+  --skin-ease-out: var(--motion-ease-standard);
+  --skin-ease-in-out: var(--motion-ease-standard);
+  --skin-ease-in: var(--motion-ease-exit);
 }
 
 .skin-activity-anchor {
@@ -30,7 +30,7 @@
   animation: skin-line-in 420ms var(--skin-ease-out) both;
 }
 .skin-activity-band[data-state="leaving"] {
-  animation: skin-line-out 280ms var(--skin-ease-in) both;
+  animation: skin-line-out var(--motion-expand) var(--skin-ease-in) both;
 }
 .skin-activity-lines {
   position: relative;
@@ -51,7 +51,7 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  animation: skin-line-out 280ms var(--skin-ease-in) both;
+  animation: skin-line-out var(--motion-expand) var(--skin-ease-in) both;
 }
 .skin-activity-count {
   flex-shrink: 0;
@@ -156,7 +156,7 @@
 
 /* Paging in the viewer cross-fades the incoming image instead of popping it in. */
 .artifact-viewer-image {
-  animation: artifact-image-in 240ms var(--skin-ease-out) both;
+  animation: artifact-image-in var(--motion-expand) var(--skin-ease-out) both;
 }
 
 @keyframes artifact-image-in {
@@ -189,7 +189,7 @@
 /* Task trail in the conversation. Motion only marks a state change (a step finishing, a wait
  * starting, the state word changing); nothing loops, and the running clock is text, not paint. */
 .task-trail-check {
-  animation: task-trail-pop 320ms var(--skin-ease-out) both;
+  animation: task-trail-pop var(--motion-expand) var(--skin-ease-out) both;
 }
 .task-trail-check path {
   stroke-dasharray: 24;
@@ -197,11 +197,11 @@
   animation: skin-check-draw 360ms 80ms var(--skin-ease-out) forwards;
 }
 .task-trail-await {
-  animation: task-trail-pop 480ms cubic-bezier(0.3, 1.4, 0.5, 1) both;
+  animation: task-trail-pop 480ms var(--motion-ease-pop) both;
 }
 .task-trail-pill-label {
   display: inline-block;
-  animation: task-trail-word-in 300ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
+  animation: task-trail-word-in var(--motion-expand) var(--motion-ease-standard) both;
 }
 .task-trail-note {
   animation: skin-line-in 360ms var(--skin-ease-out) both;
@@ -332,7 +332,7 @@ html[data-theme-id="porcelain"] .task-trail {
   box-shadow:
     0 1px 2px rgb(0 0 0 / 0.1),
     0 0 0 1px color-mix(in srgb, var(--color-border) 60%, transparent);
-  transition: transform 420ms cubic-bezier(0.3, 1.35, 0.45, 1);
+  transition: transform var(--motion-hover) var(--motion-ease-standard);
 }
 .dark [data-inspector-tab-slider] {
   background: color-mix(in srgb, var(--color-input) 72%, transparent);
@@ -396,7 +396,7 @@ html[data-interface-style="macos"][data-theme-id="porcelain"] {
 /* Finite workbench feedback; the tint is a static layer whose opacity alone animates. */
 .composer-artifact-enter {
   transform-origin: bottom;
-  animation: composer-artifact-enter 350ms cubic-bezier(0.2, 0.8, 0.2, 1);
+  animation: composer-artifact-enter 350ms var(--motion-ease-standard);
 }
 @keyframes composer-artifact-enter {
   from {
@@ -493,6 +493,28 @@ html[data-interface-style="macos"][data-theme-id="porcelain"] {
   transition-duration: var(--motion-exit);
   transition-timing-function: var(--motion-ease-exit);
 }
+/* A thing that arrives (a judgment row, a judgment card) settles in; one that is replaced leaves
+   first, quicker and on the exit curve, and only then does the next arrive. */
+@keyframes workdesk-enter {
+  from {
+    opacity: 0;
+    transform: translateY(6px) scale(0.98);
+  }
+}
+@keyframes workdesk-leave {
+  to {
+    opacity: 0;
+    transform: scale(0.98);
+  }
+}
+.workdesk-enter,
+.workdesk-judgment-card {
+  animation: workdesk-enter var(--motion-enter) var(--motion-ease-standard) both;
+}
+.workdesk-judgment-card[data-leaving] {
+  pointer-events: none;
+  animation: workdesk-leave var(--motion-exit) var(--motion-ease-exit) both;
+}
 .artifact-wall-row::before {
   content: "";
   position: absolute;
@@ -504,7 +526,10 @@ html[data-interface-style="macos"][data-theme-id="porcelain"] {
 }
 @media (prefers-reduced-motion: reduce) {
   .composer-artifact-enter,
-  .workbench-inbox-exit {
+  .workbench-inbox-exit,
+  .workdesk-enter,
+  .workdesk-judgment-card,
+  .workdesk-judgment-card[data-leaving] {
     animation: none;
   }
   .workbench-disclosure,
@@ -525,13 +550,13 @@ html[data-interface-style="macos"][data-theme-id="porcelain"] {
   }
 }
 .resume-card-enter {
-  animation: resume-card-enter 350ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
+  animation: resume-card-enter 350ms var(--motion-ease-standard) both;
 }
 /* The composer strip removes a leaving card after 350ms (useInboxExitRows' default): the fade
    spans that whole hold so the card never sits blank before it goes. */
 .resume-card-exit {
   pointer-events: none;
-  animation: resume-card-exit 350ms cubic-bezier(0.2, 0.8, 0.2, 1) forwards;
+  animation: resume-card-exit 350ms var(--motion-ease-standard) forwards;
 }
 @keyframes resume-card-exit {
   to {
@@ -548,5 +573,47 @@ html[data-interface-style="macos"][data-theme-id="porcelain"] {
   .resume-card-enter,
   .resume-card-exit {
     animation: none;
+  }
+}
+
+/* The chief's conversation as a chat (DESIGN B10): 星宝's rows keep a gutter for its avatar, shown
+   on the first row of a run; the user's messages are the existing right-aligned bubbles. */
+[data-chief-chat-row] {
+  position: relative;
+  padding-inline-start: 38px;
+  /* Body text is 14px, the self-introduction included. */
+  --chat-prose-size: 14px;
+  font-size: 14px;
+}
+[data-chief-chat-avatar] {
+  position: absolute;
+  inset-block-start: 1px;
+  inset-inline-start: 0;
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+}
+.chief-intro-example {
+  display: inline-flex;
+  align-items: center;
+  height: 30px;
+  padding: 0 13px;
+  border-radius: 999px;
+  background: var(--muted);
+  color: var(--muted-foreground);
+  font-size: 13px;
+  font-weight: 500;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background-color var(--motion-hover) var(--motion-ease-standard);
+}
+.chief-intro-example:hover {
+  background: var(--accent);
+  color: var(--foreground);
+}
+@media (prefers-reduced-motion: reduce) {
+  .chief-intro-example {
+    transition: none;
   }
 }

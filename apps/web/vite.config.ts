@@ -76,6 +76,13 @@ const unitTestProject = {
 const browserTestApiPort = 20_000 + ((Hash.string(import.meta.dirname) >>> 0) % 4_000);
 
 const diagnosticPages = new WeakSet<object>();
+interface MediaEmulationSession {
+  send(
+    method: "Emulation.setEmulatedMedia",
+    params: { features: Array<{ name: string; value: string }> },
+  ): Promise<unknown>;
+}
+const mediaEmulationSessions = new WeakMap<object, MediaEmulationSession>();
 const browserTestProject = {
   extends: true,
   // Pre-bundle lazy browser and worker dependencies to avoid mid-run reloads.
@@ -156,6 +163,19 @@ const browserTestProject = {
         },
         pointerUp: async ({ page }) => {
           await page.mouse.up();
+        },
+        // Media features Playwright cannot emulate yet, such as prefers-reduced-transparency.
+        // An empty list clears them. The CDP session stays open: detaching drops the emulation.
+        emulateMediaFeatures: async (
+          { page },
+          features: ReadonlyArray<{ readonly name: string; readonly value: string }>,
+        ) => {
+          let session = mediaEmulationSessions.get(page);
+          if (!session) {
+            session = await page.context().newCDPSession(page);
+            mediaEmulationSessions.set(page, session);
+          }
+          await session.send("Emulation.setEmulatedMedia", { features: [...features] });
         },
       },
     },

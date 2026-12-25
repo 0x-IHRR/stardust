@@ -247,6 +247,56 @@ describe("ArtifactWall revision drafts", () => {
     await expect.element(screen.getByRole("slider", { name: "拖动中线对比" })).toBeVisible();
   });
 
+  it("previews a clicked image in the card first and opens the viewer on the second click", async () => {
+    using _locale = testUiLocale("zh-CN");
+    const older = {
+      ...ARTIFACTS[0]!,
+      id: "a6",
+      name: "older.png",
+      path: "/work/older.png",
+      createdAt: "2026-10-24T08:00:00.000Z",
+    };
+    vi.mocked(loadWallArtifacts).mockResolvedValueOnce([...ARTIFACTS, older]);
+    await using screen = await render(
+      <ArtifactWall
+        environmentId={"environment-local" as EnvironmentId}
+        threadId={"thread-1" as ThreadId}
+        onAttach={vi.fn()}
+      />,
+      { router: false },
+    );
+    const card = () => screen.container.querySelector("[data-artifact-featured]");
+    await vi.waitFor(() => expect(card()?.getAttribute("data-artifact-featured")).toBe("a1"));
+    await screen.getByRole("button", { name: "查看 older.png", exact: true }).click();
+    await vi.waitFor(() => expect(card()?.getAttribute("data-artifact-featured")).toBe("a6"));
+    expect(
+      screen.container.querySelector('[data-artifact-id="a6"]')?.hasAttribute("data-featured"),
+    ).toBe(true);
+    await expect
+      .element(screen.getByRole("heading", { name: "older.png" }))
+      .not.toBeInTheDocument();
+    await screen.getByRole("button", { name: "查看 older.png", exact: true }).click();
+    await expect.element(screen.getByRole("heading", { name: "older.png" })).toBeVisible();
+  });
+
+  it("keeps the scope choice in a pop-up at the end of the type row", async () => {
+    using _locale = testUiLocale("zh-CN");
+    await using screen = await render(
+      <ArtifactWall
+        environmentId={"environment-local" as EnvironmentId}
+        threadId={"thread-1" as ThreadId}
+        onAttach={vi.fn()}
+      />,
+      { router: false },
+    );
+    await screen.getByRole("button", { name: "产物范围" }).click();
+    await screen.getByRole("menuitem", { name: "本项目" }).click();
+    await expect
+      .element(screen.getByRole("button", { name: "产物范围" }))
+      .toHaveTextContent("本项目");
+    expect(screen.container.querySelector('[role="group"][aria-label="产物范围"]')).toBeNull();
+  });
+
   it("keeps feedback when the composer is unavailable and permits retry", async () => {
     using _locale = testUiLocale("zh-CN");
     const onRevise = vi.fn().mockReturnValue(false);

@@ -87,6 +87,7 @@ export interface AggregateOptions {
   readonly untilTimeMs?: number;
   /** When present, counted records also total per project; null means no T3 project claims it. */
   readonly attributeProject?: (record: UsageRecord, transcriptPath?: string) => ProjectId | null;
+  readonly onPricedRecord?: (record: UsageRecord, costUsd: number, transcriptPath?: string) => void;
 }
 
 export function usageTimestampFilter(
@@ -236,6 +237,7 @@ function smallestGrokCopy(held: UsageRecord, copy: UsageRecord): UsageRecord {
 }
 
 interface Contribution {
+  readonly transcriptPath: string | undefined;
   readonly projectKey: string | undefined;
   record: UsageRecord;
   /** Null when the first copy fell outside the window. */
@@ -300,13 +302,14 @@ export class UsageAggregator {
         ? undefined
         : `${projectId ?? ""}\u0000${record.provider}\u0000${sourcePath ?? ""}`;
     const bucket = this.#placeInWindow(record, sourcePath ?? "");
-    if (record.dedupeKey !== null) this.#seen.set(record.dedupeKey, { record, bucket, projectKey });
+    if (record.dedupeKey !== null)
+      this.#seen.set(record.dedupeKey, { record, bucket, projectKey, transcriptPath });
     if (bucket === null) {
       this.#outOfWindow += 1;
       return false;
     }
     // Keyed usage is counted in finish(), once all its copies are merged.
-    if (record.dedupeKey === null) this.#accumulate(bucket, record, projectKey);
+    if (record.dedupeKey === null) this.#accumulate(bucket, record, projectKey, transcriptPath);
     if (record.sessionId.length > 0) bucket.sessions.add(record.sessionId);
     return true;
   }
@@ -335,8 +338,14 @@ export class UsageAggregator {
     return this.#bucketFor(day, hourIndex, record.provider, record.model, source);
   }
 
-  #accumulate(bucket: MutableBucket, record: UsageRecord, projectKey: string | undefined): void {
+  #accumulate(
+    bucket: MutableBucket,
+    record: UsageRecord,
+    projectKey: string | undefined,
+    transcriptPath?: string,
+  ): void {
     const priced = priceUsage(this.#options.rates, record, this.#options.priceOverrides);
+    this.#options.onPricedRecord?.(record, priced.costUsd, transcriptPath);
     if (projectKey !== undefined) {
       let project = this.#projects.get(projectKey);
       if (project === undefined) {
@@ -458,8 +467,8 @@ export class UsageAggregator {
   }
 
   finish(): AggregateResult {
-    for (const { record, bucket, projectKey } of this.#seen.values()) {
-      if (bucket !== null) this.#accumulate(bucket, record, projectKey);
+    for (const { record, bucket, projectKey, transcriptPath } of this.#seen.values()) {
+      if (bucket !== null) this.#accumulate(bucket, record, projectKey, transcriptPath);
     }
     this.#seen.clear();
     const buckets: UsageBucket[] = [];

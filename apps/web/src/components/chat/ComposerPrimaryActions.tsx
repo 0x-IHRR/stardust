@@ -7,21 +7,13 @@ import {
   type ReactNode,
 } from "react";
 import { msg, useGT, useMessages } from "gt-react";
-import {
-  CheckIcon,
-  ChevronLeftIcon,
-  Minimize2Icon,
-  PlayIcon,
-  CornerUpRightIcon,
-  ListPlusIcon,
-} from "lucide-react";
+import { CheckIcon, Minimize2Icon, PlayIcon, CornerUpRightIcon, ListPlusIcon } from "~/components/stardust-icons";
 import { useEnvironmentIdentificationMode } from "~/hooks/useSettings";
 import type { MessageResolver } from "~/i18n/messages";
 import { formatContextWindowTokens } from "~/lib/contextWindow";
 import { cn, isMacPlatform } from "~/lib/utils";
 import { useShortcutModifierState } from "../../shortcutModifierState";
 import { StageBackdropButtonArt, useSidebarStageBackdropVariant } from "../SidebarStageBackdrop";
-import { Button } from "../ui/button";
 import { Spinner } from "../ui/spinner";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
@@ -36,6 +28,8 @@ interface PendingActionState {
   canAdvance: boolean;
   isResponding: boolean;
   isComplete: boolean;
+  /** Answers nothing and lets the agent go on (the prompt's own dismiss), when it allows that. */
+  onSkip?: (() => void) | null;
 }
 
 interface ComposerPrimaryActionsProps {
@@ -72,27 +66,20 @@ interface ComposerPrimaryActionsProps {
   onToggleKeepFullHistory?: () => void;
 }
 
+/** 「下一题」, and 「提交」 on the last question; the full words at every width. */
 const formatPendingPrimaryActionLabel = (
   input: {
-    compact: boolean;
     isLastQuestion: boolean;
     isResponding: boolean;
-    questionIndex: number;
   },
   resolve: MessageResolver,
 ) => {
   if (input.isResponding) {
     return resolve(msg("Submitting..."));
   }
-  if (input.compact) {
-    return input.isLastQuestion
-      ? resolve(msg("Submit", { $context: "verb, submits answers" }))
-      : resolve(msg("Next", { $context: "button that goes to the next question" }));
-  }
-  if (!input.isLastQuestion) {
-    return resolve(msg("Next question"));
-  }
-  return input.questionIndex > 0 ? resolve(msg("Submit answers")) : resolve(msg("Submit answer"));
+  return input.isLastQuestion
+    ? resolve(msg("Submit", { $context: "verb, submits answers" }))
+    : resolve(msg("Next question"));
 };
 
 const STOP_PENDING_MAX_MS = 10_000;
@@ -101,6 +88,10 @@ const STOP_LANDED_CLICK_GUARD_MS = 500;
 
 const messageActionPillClassName =
   "inline-flex shrink-0 cursor-pointer items-center justify-center gap-1.5 whitespace-nowrap rounded-full bg-message-action font-medium text-base text-message-action-foreground shadow-xs shadow-message-action/24 outline-none hover:bg-message-action-hover focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring focus-visible:ring-offset-1 focus-visible:ring-offset-background disabled:pointer-events-none disabled:opacity-64 disabled:shadow-none sm:text-sm";
+
+/** A question-mode action: a full text pill, 32 tall with 14 on each side. */
+const questionPillClassName =
+  "inline-flex h-8 shrink-0 cursor-pointer items-center justify-center whitespace-nowrap rounded-full px-3.5 text-[13px] font-semibold outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-100";
 
 const preventPointerFocus: PointerEventHandler<HTMLElement> = (event) => {
   event.preventDefault();
@@ -162,7 +153,7 @@ function StopGenerationButton({
         <button
           type="button"
           className={cn(
-            "flex shrink-0 cursor-pointer items-center justify-center rounded-full bg-destructive/90 text-white shadow-xs shadow-destructive/24 inset-shadow-control-highlight transition-colors duration-150 hover:bg-destructive active:inset-shadow-control-pressed active:shadow-none disabled:cursor-default disabled:opacity-64 disabled:hover:bg-destructive/90 [&_svg]:pointer-events-none",
+            "flex shrink-0 cursor-pointer items-center justify-center rounded-full bg-destructive/90 text-white shadow-xs shadow-destructive/24 inset-shadow-control-highlight transition-colors duration-(--motion-swap) hover:bg-destructive active:inset-shadow-control-pressed active:shadow-none disabled:cursor-default disabled:opacity-64 disabled:hover:bg-destructive/90 [&_svg]:pointer-events-none",
             insidePendingAction ? "size-8 sm:size-7" : "size-8 sm:h-8 sm:w-8",
           )}
           onPointerDown={preserveComposerFocusOnPointerDown ? preventPointerFocus : undefined}
@@ -234,7 +225,7 @@ export function CollapsedComposerStopAction({
 
 export const ComposerPrimaryActions = memo(function ComposerPrimaryActions({
   children,
-  compact,
+  compact: _compact,
   canOperateThread,
   pendingAction,
   isRunning,
@@ -305,36 +296,39 @@ export const ComposerPrimaryActions = memo(function ComposerPrimaryActions({
   );
 
   if (pendingAction) {
+    // Question mode: every action is a full text pill (h32, px14), never squeezed into the send
+    // circle; 10px between the last pill and Stop.
     return (
-      <div className={cn("flex items-center justify-end", compact ? "gap-1.5" : "gap-2")}>
+      <div data-composer-question-actions="" className="flex items-center justify-end gap-2">
         {pendingAction.questionIndex > 0 ? (
-          compact ? (
-            <Button
-              size="icon-sm"
-              variant="outline"
-              {...pointerFocusProps}
-              onClick={onPreviousPendingQuestion}
-              disabled={pendingAction.isResponding}
-              aria-label={gt("Previous question")}
-            >
-              <ChevronLeftIcon className="size-3.5" />
-            </Button>
-          ) : (
-            <Button
-              size="sm"
-              variant="outline"
-              {...pointerFocusProps}
-              onClick={onPreviousPendingQuestion}
-              disabled={pendingAction.isResponding}
-            >
-              {gt("Previous", { $context: "button that goes to the previous question" })}
-            </Button>
-          )
+          <button
+            type="button"
+            data-composer-question-action="previous"
+            className={questionPillClassName}
+            {...pointerFocusProps}
+            onClick={onPreviousPendingQuestion}
+            disabled={pendingAction.isResponding}
+          >
+            {m(msg("Previous question"))}
+          </button>
         ) : null}
         {children}
+        {pendingAction.onSkip ? (
+          <button
+            type="button"
+            data-composer-question-action="skip"
+            className={questionPillClassName}
+            {...pointerFocusProps}
+            onClick={pendingAction.onSkip}
+            disabled={!canOperateThread || pendingAction.isResponding}
+          >
+            {m(msg("Skip"))}
+          </button>
+        ) : null}
         <button
           type="submit"
-          className={cn(messageActionPillClassName, "h-8 sm:h-7", compact ? "px-3" : "px-4")}
+          data-composer-question-action={pendingAction.isLastQuestion ? "submit" : "next"}
+          className={cn(messageActionPillClassName, questionPillClassName)}
           {...pointerFocusProps}
           onClick={(event) => {
             if (stopPhase === "landed") event.preventDefault();
@@ -352,17 +346,17 @@ export const ComposerPrimaryActions = memo(function ComposerPrimaryActions({
         >
           {formatPendingPrimaryActionLabel(
             {
-              compact,
               isLastQuestion: pendingAction.isLastQuestion,
               isResponding: pendingAction.isResponding,
-              questionIndex: pendingAction.questionIndex,
             },
             m,
           )}
         </button>
-        {canInterrupt || stopPhase === "pending" || stopPhase === "timedOut"
-          ? renderStopGenerationButton(true)
-          : null}
+        {canInterrupt || stopPhase === "pending" || stopPhase === "timedOut" ? (
+          <span data-composer-question-stop="" className="ms-0.5 inline-flex">
+            {renderStopGenerationButton(true)}
+          </span>
+        ) : null}
       </div>
     );
   }
@@ -439,8 +433,9 @@ export const ComposerPrimaryActions = memo(function ComposerPrimaryActions({
   const sendButton = (
     <button
       type={showResume ? "button" : "submit"}
+      data-workdesk-send={!showResume && !stageBackdropVariant ? "" : undefined}
       className={cn(
-        "relative isolate flex h-9 w-9 items-center justify-center overflow-hidden rounded-full shadow-xs transition-all duration-150 enabled:cursor-pointer enabled:inset-shadow-control-highlight hover:scale-105 active:inset-shadow-control-pressed active:shadow-none disabled:pointer-events-none disabled:shadow-none disabled:hover:scale-100 sm:h-8 sm:w-8 [&_svg]:pointer-events-none",
+        "relative isolate flex h-9 w-9 items-center justify-center overflow-hidden rounded-full shadow-xs transition-[scale,box-shadow,background-color,color,opacity] duration-(--motion-hover) ease-standard enabled:cursor-pointer enabled:inset-shadow-control-highlight hover:scale-105 active:inset-shadow-control-pressed active:shadow-none disabled:pointer-events-none disabled:shadow-none disabled:hover:scale-100 sm:h-8 sm:w-8 [&_svg]:pointer-events-none",
         stageBackdropVariant
           ? "bg-transparent text-white enabled:shadow-black/24 enabled:hover:brightness-110 disabled:opacity-64"
           : "bg-message-action text-message-action-foreground enabled:shadow-message-action/24 hover:bg-message-action-hover disabled:bg-foreground/12 disabled:text-muted-foreground",

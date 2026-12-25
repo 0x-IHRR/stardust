@@ -33,7 +33,7 @@ import {
   type ResetCreditChoice,
 } from "@t3tools/shared/usageLimits";
 import { formatResetsIn } from "@t3tools/shared/usageLimitsCopy";
-import { GaugeIcon, TrendingDownIcon, TrendingUpIcon } from "lucide-react";
+import { GaugeIcon, TrendingDownIcon, TrendingUpIcon } from "~/components/stardust-icons";
 import { Fragment, useLayoutEffect, useState, type ReactNode } from "react";
 
 import { usePrimarySettings } from "../../hooks/useSettings";

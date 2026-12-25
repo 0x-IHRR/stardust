@@ -255,6 +255,7 @@ function omitIdleSubagentShellsWith(
   return threads.filter(
     (thread) =>
       thread.lineage.relationshipToParent !== "subagent" ||
+      thread.lineage.routedToProject === true ||
       isLiveSubagentShell(thread) ||
       facts.subagentParentIds.has(thread.id) ||
       facts.remoteTaskParentIds.has(thread.id),
@@ -374,10 +375,15 @@ function shellSubscriberThreadIds(
   options: ShellSubscriberOptions,
 ): ReadonlyArray<ThreadId> {
   const facts = shellTrimFacts(index);
+  // The covering index has no routing flag. Include possible cross-project rows,
+  // then check the persisted lineage in omitIdleSubagentShellsWith.
+  const projects = new Map(index.map((row) => [row.id, row.projectId]));
   const subagents = index.filter(
     (entry) =>
       entry.lineage.relationshipToParent === "subagent" &&
       (!options.omitIdleSubagents ||
+        (entry.lineage.parentThreadId !== null &&
+          projects.get(entry.lineage.parentThreadId) !== entry.projectId) ||
         entry.mayBeLive ||
         entry.hasRemoteTasks ||
         facts.subagentParentIds.has(entry.id)),

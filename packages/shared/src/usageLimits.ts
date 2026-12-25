@@ -335,7 +335,10 @@ export function collectHttpQuotaSources(presentations: Parameters<typeof collect
   );
 }
 
-export function collectLimitAccounts(presentations: LimitPresentations): readonly LimitAccount[] {
+export function collectLimitAccounts(
+  presentations: LimitPresentations,
+  options: { readonly separateCodexInstances?: boolean } = {},
+): readonly LimitAccount[] {
   const accounts = new Map<string, LimitAccount>();
   const creditSources = new Map<string, LimitAccount>();
   const hubRedeems = new Map<string, LimitAccount>();
@@ -422,6 +425,7 @@ export function collectLimitAccounts(presentations: LimitPresentations): readonl
   const resolveKey = limitAccountKeyResolver(presentations);
   for (const [environmentId, presentation] of presentations) {
     const label = presentation.entry.target.label;
+    const codexLogins = new Set<string>();
     for (const provider of providersWithLimits(presentation.serverConfig?.providers ?? [])) {
       if (
         !provider.usageLimits ||
@@ -432,8 +436,13 @@ export function collectLimitAccounts(presentations: LimitPresentations): readonl
           ))
       )
         continue;
-      merge(nativeRowKey(resolveKey, environmentId, provider), {
-        key: `${environmentId}:${provider.instanceId}`,
+      const instanceKey = `${environmentId}:${provider.instanceId}`;
+      const loginKey = nativeRowKey(resolveKey, environmentId, provider);
+      const separate = options.separateCodexInstances && provider.driver === "codex";
+      const key = separate && codexLogins.has(loginKey) ? instanceKey : loginKey;
+      if (separate) codexLogins.add(loginKey);
+      merge(key, {
+        key: instanceKey,
         driver: provider.driver,
         displayName: provider.displayName?.trim() || null,
         email: provider.auth.email,
@@ -1243,7 +1252,7 @@ export function quotaAccounts(
       },
     ]),
   );
-  const known = collectLimitAccounts(cached);
+  const known = collectLimitAccounts(presentations, { separateCodexInstances: true });
   const nativeLogins = [...presentations].flatMap(([id, p]) =>
     (p.serverConfig?.providers ?? []).map((provider) => ({
       key: `${id}:${provider.instanceId}`,
@@ -1302,15 +1311,17 @@ export function quotaAccounts(
   });
   for (const [environmentId, p] of presentations) {
     for (const provider of p.serverConfig?.providers ?? []) {
-      if (!provider.enabled || !provider.installed) continue;
+      if (!provider.enabled || (!provider.installed && provider.driver !== "codex")) continue;
       const exists = known.some(
         (a) =>
           a.driver === provider.driver &&
-          ((a.redeem &&
-            "instanceId" in a.redeem.input &&
-            a.redeem.input.instanceId === provider.instanceId &&
-            a.redeem.environmentId === environmentId) ||
-            (a.environments.some((e) => e.environmentId === environmentId) &&
+          (a.instances?.some(
+            (instance) =>
+              instance.environmentId === environmentId &&
+              instance.instanceId === provider.instanceId,
+          ) ||
+            (provider.driver !== "codex" &&
+              a.environments.some((e) => e.environmentId === environmentId) &&
               provider.auth.email &&
               a.email === provider.auth.email &&
               nativeLogins.find((login) => login.key === a.key)?.provider.auth.workspaceId ===
@@ -1345,7 +1356,10 @@ export function quotaAccounts(
     return {
       ...a,
       alias: `${index}${a.alias ? ` · ${a.alias}` : ""}`,
-      title: (siblings.get(a.driver) ?? 0) > 1 ? a.name || `${a.label} ${index}` : a.label,
+      title:
+        (siblings.get(a.driver) ?? 0) > 1
+          ? a.name || `${a.label} ${index}`
+          : (a.driver === "codex" && a.name) || a.label,
     };
   });
 }

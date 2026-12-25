@@ -12,6 +12,7 @@ import {
 } from "@t3tools/contracts";
 import * as Cause from "effect/Cause";
 import * as DateTime from "effect/DateTime";
+import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Option from "effect/Option";
@@ -60,6 +61,7 @@ import {
 } from "./Drivers/ClaudeSkills.ts";
 import type { ProviderWorkspaceSnapshot } from "@t3tools/provider-core/server/driver";
 import { makeUnavailableUsageLimits } from "@t3tools/provider-core/server/usageLimits";
+import type { readClaudeOAuthUsage } from "./claudeResetCredits.ts";
 import {
   type ClaudeScopedLimitNames,
   claudeUsageResponseToLimits,
@@ -323,6 +325,7 @@ export type ClaudeCapabilitiesProbe = {
   /** Undefined means get_usage failed; absent windows on success mean no subscription windows, as with API keys. */
   readonly usage?: Pick<SDKControlGetUsageResponse, "rate_limits_available" | "rate_limits">;
   readonly usageCheckedAt?: string;
+  readonly usageProbe?: ClaudeUsageProbeOutcome & { readonly durationMs: number };
   /** Each settings source's `maxEffortLevel` caps; Claude Code clamps every higher effort. */
   readonly effortCapSources?: ReadonlyArray<ClaudeEffortCapSource>;
 };
@@ -485,6 +488,64 @@ class ClaudeCapabilitiesProbeSdkError extends Schema.TaggedError<ClaudeCapabilit
   }
 }
 
+const isClaudeCapabilitiesProbeSdkError = Schema.is(ClaudeCapabilitiesProbeSdkError);
+
+/** How one SDK `get_usage` request ended, for the quota diagnosis log. Never holds a body. */
+export interface ClaudeUsageProbeOutcome {
+  readonly outcome: "ok" | "timeout" | "sdk-error" | "missing-rate-limits" | "unavailable";
+  /** The class of the SDK error, e.g. `APIError`; only for `sdk-error`. */
+  readonly errorClass?: string;
+  /** The HTTP status the SDK error carried, when it carried one. */
+  readonly httpStatus?: number;
+}
+
+function errorClassOf(cause: unknown): string {
+  if (cause instanceof Error) return cause.constructor?.name || cause.name || "Error";
+  if (cause && typeof cause === "object") return cause.constructor?.name ?? "Object";
+  return typeof cause;
+}
+
+function httpStatusOf(cause: unknown): number | undefined {
+  for (let current = cause, depth = 0; current && depth < 4; depth++) {
+    if (typeof current !== "object") return undefined;
+    const record = current as { status?: unknown; statusCode?: unknown; cause?: unknown };
+    const status = record.status ?? record.statusCode;
+    if (typeof status === "number" && Number.isInteger(status) && status >= 100 && status < 600)
+      return status;
+    current = record.cause;
+  }
+  return undefined;
+}
+
+/**
+ * Sorts a usage probe result into ok / timeout / sdk-error / missing rate limits. Reads only the
+ * shape of the response and the error's class and status, so the log never carries a body.
+ */
+export function classifyClaudeUsageProbe(
+  result:
+    | Result.Result<
+        Pick<SDKControlGetUsageResponse, "rate_limits_available" | "rate_limits">,
+        unknown
+      >
+    | undefined,
+): ClaudeUsageProbeOutcome {
+  if (result === undefined) return { outcome: "unavailable" };
+  if (Result.isSuccess(result)) {
+    const response = result.success;
+    if (!response.rate_limits_available) return { outcome: "unavailable" };
+    return response.rate_limits ? { outcome: "ok" } : { outcome: "missing-rate-limits" };
+  }
+  const failure = result.failure;
+  if (Cause.isTimeoutError(failure)) return { outcome: "timeout" };
+  const cause = isClaudeCapabilitiesProbeSdkError(failure) ? failure.cause : failure;
+  const httpStatus = httpStatusOf(cause);
+  return {
+    outcome: "sdk-error",
+    errorClass: errorClassOf(cause),
+    ...(httpStatus !== undefined ? { httpStatus } : {}),
+  };
+}
+
 /** A never-yielding prompt allows local initialization IPC without sending an Anthropic request. */
 const probeClaudeCapabilities = (
   claudeSettings: ClaudeSettings,
@@ -550,7 +611,7 @@ const probeClaudeCapabilities = (
         // The effort caps are read in parallel under the same deadline; workspace probes skip both.
         const usageCheckedAt = DateTime.formatIso(yield* DateTime.now);
         const { getSettings } = q as ClaudeSettingsQuery;
-        const [usageResult, settingsResult] = yield* Effect.all(
+        const [timedUsage, settingsResult] = yield* Effect.all(
           [
             includeStatus
               ? Effect.tryPromise({
@@ -560,7 +621,7 @@ const probeClaudeCapabilities = (
                     }),
                   catch: (cause) =>
                     new ClaudeCapabilitiesProbeSdkError({ operation: "usage", cause }),
-                }).pipe(Effect.timeout(DEFAULT_TIMEOUT_MS), Effect.result)
+                }).pipe(Effect.timeout(DEFAULT_TIMEOUT_MS), Effect.result, Effect.timed)
               : Effect.undefined,
             includeStatus && getSettings
               ? Effect.tryPromise({
@@ -572,6 +633,7 @@ const probeClaudeCapabilities = (
           ],
           { concurrency: "unbounded" },
         );
+        const usageResult = timedUsage?.[1];
         const usage =
           usageResult && Result.isSuccess(usageResult)
             ? {
@@ -600,6 +662,14 @@ const probeClaudeCapabilities = (
           slashCommands: parseClaudeInitializationCommands(init.commands),
           ...(init.models?.length ? { models: init.models } : {}),
           ...(usage ? { usage, usageCheckedAt } : {}),
+          ...(timedUsage
+            ? {
+                usageProbe: {
+                  durationMs: Duration.toMillis(timedUsage[0]),
+                  ...classifyClaudeUsageProbe(timedUsage[1]),
+                },
+              }
+            : {}),
           ...(effortCapSources ? { effortCapSources } : {}),
         } satisfies ClaudeCapabilitiesProbe;
       }).pipe(
@@ -675,6 +745,12 @@ export const checkClaudeProviderStatus = Effect.fn("checkClaudeProviderStatus")(
   /** Shared with the adapter so turn events reuse the scoped-bucket names this probe saw. */
   scopedLimitNames?: Ref.Ref<ClaudeScopedLimitNames>,
   resolveResetCredits?: (version: string) => Effect.Effect<ServerProviderResetCredits | undefined>,
+  oauthUsageFallback?: {
+    readonly instanceId: string;
+    readonly read: (
+      version: string,
+    ) => Effect.Effect<Effect.Success<ReturnType<typeof readClaudeOAuthUsage>>>;
+  },
 ): Effect.fn.Return<
   ServerProviderDraft,
   never,
@@ -868,7 +944,7 @@ export const checkClaudeProviderStatus = Effect.fn("checkClaudeProviderStatus")(
       apiKeySource: capabilities.apiKeySource,
     });
   const usageCheckedAt = capabilities.usageCheckedAt ?? checkedAt;
-  const usageLimits = !capabilities.usage
+  const sdkUsageLimits = !capabilities.usage
     ? makeUnavailableUsageLimits({ checkedAt, reason: "probeFailed" })
     : scopedLimitNames
       ? yield* recordClaudeUsageResponse(scopedLimitNames, {
@@ -879,6 +955,28 @@ export const checkClaudeProviderStatus = Effect.fn("checkClaudeProviderStatus")(
           response: capabilities.usage,
           checkedAt: usageCheckedAt,
         }).limits;
+  const needsFallback =
+    capabilities.usageProbe?.outcome !== "ok" || sdkUsageLimits.windows.length === 0;
+  const oauthFallback =
+    needsFallback &&
+    oauthUsageFallback &&
+    parsedVersion &&
+    !customApiEndpoint &&
+    (capabilities.apiProvider === undefined || capabilities.apiProvider === "firstParty") &&
+    authMetadata?.type !== "apiKey"
+      ? yield* oauthUsageFallback.read(parsedVersion)
+      : undefined;
+  if (capabilities.usageProbe) {
+    yield* Effect.logInfo("Claude usage probe finished.", {
+      instanceId: oauthUsageFallback?.instanceId ?? "unknown",
+      ...capabilities.usageProbe,
+      fallbackOutcome: oauthFallback?.outcome ?? (needsFallback ? "not-applicable" : "not-needed"),
+      ...(oauthFallback?.outcome === "http-error"
+        ? { fallbackHttpStatus: oauthFallback.httpStatus }
+        : {}),
+    });
+  }
+  const usageLimits = oauthFallback?.outcome === "ok" ? oauthFallback.limits : sdkUsageLimits;
   const resetCredits =
     resolveResetCredits &&
     capabilities.subscriptionType &&

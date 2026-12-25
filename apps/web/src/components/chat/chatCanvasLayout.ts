@@ -31,11 +31,13 @@ export function resolveChatCanvasLayout({
   composerHeight = 0,
   detailsCard = null,
   findBar = null,
+  dockedInspector = false,
 }: {
   container: PreviewMiniPlayerSize;
   preview: ChatCanvasPreview | null;
   padding?: number;
   maxChatWidth?: number;
+  dockedInspector?: boolean;
   maxHtmlPreviewWidth?: number;
   minChatWidth?: number;
   composerHeight?: number;
@@ -47,7 +49,9 @@ export function resolveChatCanvasLayout({
     ? detailsCard.left - DETAILS_CARD_CLEARANCE
     : container.width - padding;
   const normalWidth = Math.max(0, Math.min(centeredWidth, laneRight - padding));
-  const canvasCenterLeft = (container.width - normalWidth) / 2;
+  // A docked inspector defines the edge of the document, including at very wide window sizes.
+  const documentWidth = dockedInspector && detailsCard ? detailsCard.left : container.width;
+  const canvasCenterLeft = (documentWidth - normalWidth) / 2;
   const normalLeft = Math.max(padding, Math.min(canvasCenterLeft, laneRight - normalWidth));
   let chat = {
     left: normalLeft,

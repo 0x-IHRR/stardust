@@ -1,6 +1,13 @@
+import { MobileConnectDialog } from "./workdesk/MobileConnectDialog";
+import { PhoneShell } from "./workdesk/PhoneShell";
+import { routeHasComposer } from "./workdesk/workdeskActions";
 import { platformProfile } from "~/lib/PlatformProfile";
+import { OrgSnapshotSync } from "../state/organization";
 import { useUiText } from "~/i18n/useUiText";
 import LegacyThreadSidebar from "./LegacySidebar";
+import { WorkdeskSidebar } from "./workdesk/WorkdeskSidebar";
+import { syncBrowserChromeTheme } from "../hooks/useTheme";
+import { OrcaCommandOverlay } from "./orcaSidebar/OrcaCommandOverlay";
 import { useLegacySidebarEnabled } from "../hooks/useSettings";
 import { useWorkbenchMode } from "../workbenchMode";
 import { useAtomValue } from "@effect/atom-react";
@@ -52,6 +59,8 @@ import { isAppModalPage } from "./sidebar/mainAppLocation";
 import type { SidebarRouteReveal } from "./sidebar/routeReveal";
 import { useSidebarStageBackdropVariant } from "./SidebarStageBackdrop";
 import {
+  WORKDESK_WIDTH_KEY,
+  initialWorkdeskWidth,
   clampThreadSidebarWidth,
   resolveInitialThreadSidebarWidth,
   resolveThreadSidebarMaximumWidth,
@@ -441,17 +450,46 @@ export function AppSidebarLayout({
     usePanelAnimationSettings();
   const pathname = useLocation({ select: (location) => location.pathname });
   const panelAnimationsSuppressed = usePanelNavigationSuppression(pathname);
-  const routePanelAnimationsActive = panelAnimationsActive && !panelAnimationsSuppressed;
-  const isMacosDesktop = isElectron && isMacPlatform(platformProfile.platform);
-  const [sidebarWidth, setSidebarWidth] = useState(readInitialThreadSidebarWidth);
-  // A clamped drag may not change width, so viewport changes need a separate subscription.
   const viewportWidth = useSyncExternalStore(subscribeToViewportWidth, readViewportWidth);
+  const phone = viewportWidth < 640 && routeHasComposer(pathname);
+  const isMacosDesktop = isElectron && isMacPlatform(platformProfile.platform);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- marks <html> so workdeskGrid.css lays out the workbench's one grid (header row, controls, quota capsule) only while it is on
+  useEffect(() => {
+    if (!phone && workbenchMode !== "orca") return;
+    const root = document.documentElement;
+    root.dataset.workbench = "orca";
+    if (phone) root.dataset.phone = "";
+    // The window colour follows the workbench (#EDEEF2) and goes back to the theme's on leaving.
+    syncBrowserChromeTheme();
+    return () => {
+      delete root.dataset.workbench;
+      delete root.dataset.phone;
+      syncBrowserChromeTheme();
+    };
+  }, [workbenchMode, phone]);
+  const classicWidth = useState(readInitialThreadSidebarWidth);
+  const deskWidth = useState(() => {
+    try {
+      return initialWorkdeskWidth(
+        getLocalStorageItem(WORKDESK_WIDTH_KEY, Schema.Finite),
+        classicWidth[0],
+      );
+    } catch {
+      return 260;
+    }
+  });
+  const [sidebarWidth, setSidebarWidth] = workbenchMode === "orca" ? deskWidth : classicWidth;
+  const widthKey = workbenchMode === "orca" ? WORKDESK_WIDTH_KEY : THREAD_SIDEBAR_WIDTH_STORAGE_KEY;
+  // A clamped drag may not change width, so viewport changes need a separate subscription.
   const [brandWidth, setBrandWidth] = useState(0);
-  const sidebarMinimumWidth = resolveThreadSidebarMinimumWidth(brandWidth);
+  const baseMinimumWidth = resolveThreadSidebarMinimumWidth(brandWidth);
+  // The single-column workbench keeps manually widened sidebars.
+  const sidebarMinimumWidth =
+    workbenchMode === "orca" ? Math.max(baseMinimumWidth, 260) : baseMinimumWidth;
   const sidebarMaximumWidth = resolveThreadSidebarMaximumWidth(viewportWidth, sidebarMinimumWidth);
   const resetSidebarWidth = () => {
     try {
-      removeLocalStorageItem(THREAD_SIDEBAR_WIDTH_STORAGE_KEY);
+      removeLocalStorageItem(widthKey);
     } catch (error) {
       console.error("Could not clear persisted thread sidebar width.", error);
     }
@@ -477,11 +515,11 @@ export function AppSidebarLayout({
         onResume={() => useWorkbenchMode.getState().setMode(useWorkbenchMode.getState().resumeMode)}
         className="h-dvh! min-h-0!"
         data-macos-native-fullscreen={isMacosDesktop && isWindowFullscreen ? "" : undefined}
-        data-panel-animations={routePanelAnimationsActive ? "true" : "false"}
+        data-panel-animations={panelAnimationsActive ? "true" : "false"}
         storageKey="chat_thread_sidebar_open"
         style={sidebarProviderStyle}
       >
-        {showSidebar ? (
+        {!phone && showSidebar ? (
           <>
             <SidebarBrandWidthProbe isElectron={isElectron} onWidthChange={setBrandWidth} />
             <Sidebar
@@ -498,12 +536,14 @@ export function AppSidebarLayout({
                 shouldAcceptWidth: ({ currentWidth, nextWidth, wrapper }) =>
                   nextWidth <= currentWidth ||
                   wrapper.clientWidth - nextWidth >= THREAD_MAIN_CONTENT_MIN_WIDTH,
-                storageKey: THREAD_SIDEBAR_WIDTH_STORAGE_KEY,
+                storageKey: widthKey,
                 onResize: setSidebarWidth,
               }}
               style={windowControlsInsetStyle}
             >
-              {customSidebar && workbenchMode !== "full" ? (
+              {workbenchMode === "orca" ? (
+                <WorkdeskSidebar routeReveal={sidebarRouteReveal} />
+              ) : customSidebar && workbenchMode !== "full" ? (
                 <LegacyThreadSidebar routeReveal={sidebarRouteReveal} />
               ) : (
                 <ThreadSidebar routeReveal={sidebarRouteReveal} />
@@ -512,9 +552,20 @@ export function AppSidebarLayout({
             </Sidebar>
           </>
         ) : null}
-        {children}
+        {phone ? (
+          <PhoneShell>{children}</PhoneShell>
+        ) : workbenchMode === "orca" ? (
+          <div className="relative flex min-w-0 flex-1 overflow-hidden">
+            {children}
+            {!isAppModalPage(pathname) ? <OrcaCommandOverlay /> : null}
+          </div>
+        ) : (
+          children
+        )}
+        <OrgSnapshotSync />
         <BackgroundThreadAnnouncer />
-        <SidebarControl showSidebar={showSidebar} />
+        {!phone && <SidebarControl showSidebar={showSidebar} />}
+        <MobileConnectDialog />
         {isElectron ? <HistorySwipeNavigation /> : null}
       </SidebarProvider>
     </PanelAnimationSuppressionProvider>

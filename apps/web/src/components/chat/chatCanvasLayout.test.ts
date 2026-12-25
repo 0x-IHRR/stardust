@@ -419,3 +419,20 @@ describe("workspace card beside chat", () => {
     expect(place(900, 1344)).toBeNull();
   });
 });
+
+it("centers the composer in the document beside a docked inspector on resize", () => {
+  for (const width of [1100, 1180, 1231, 1580]) {
+    const left = width - 302;
+    const { chat, htmlPreview } = resolveChatCanvasLayout({
+      container: { width, height: 900 },
+      preview: null,
+      maxChatWidth: 682,
+      maxHtmlPreviewWidth: 682,
+      detailsCard: { left, right: width, bottom: 900 },
+      dockedInspector: true,
+    });
+    expect(chat.left * 2 + chat.width).toBe(left);
+    expect(chat.insetEnd).toBe(302);
+    expect(htmlPreview.left).toBe(chat.left);
+  }
+});

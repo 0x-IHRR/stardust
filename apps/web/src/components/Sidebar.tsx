@@ -1,3 +1,4 @@
+import { openThreadWorkspaceDialog, readCanMoveThreadWorkspace } from "../state/threadWorkspace";
 import { stardustDisplayText } from "@t3tools/shared/stardustDisplayText";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { msg, T, useGT, useMessages } from "gt-react";
@@ -76,7 +77,7 @@ import {
   FolderPlusIcon,
   PlusIcon,
   SettingsIcon,
-} from "lucide-react";
+} from "~/components/stardust-icons";
 import {
   useEffect,
   useLayoutEffect,
@@ -290,6 +291,7 @@ import {
   SidebarSectionHeader,
   SidebarSectionPlaceholder,
 } from "./sidebar/SidebarListMarkers";
+import { uiText } from "../i18n";
 
 function sameSidebarProviderEntries(
   left: ReadonlyMap<string, SidebarProviderEntry>,
@@ -1958,7 +1960,9 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
       const api = readLocalApi();
       if (!api) return;
       const confirmed = await settlePromise(() =>
-        api.dialogs.confirm(`Archive thread "${thread.title}"?`),
+        api.dialogs.confirm(`Archive thread "${thread.title}"?`, {
+          confirmLabel: uiText("Archive"),
+        }),
       );
       if (confirmed._tag === "Failure" || !confirmed.value) return;
     }
@@ -2630,7 +2634,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
               }),
               gt("This permanently clears conversation history for these threads."),
             ].join("\n"),
-            { variant: "destructive" },
+            { variant: "destructive", confirmLabel: uiText("Delete task") },
           ),
         );
         if (confirmed._tag === "Failure" || !confirmed.value) return;
@@ -2804,6 +2808,10 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
               canShareWithGuest: appAtomRegistry.get(
                 canShareWithGuestAtom(threadRef.environmentId),
               ),
+              canMoveWorkspace:
+                thread.archivedAt === null &&
+                thread.lineage.relationshipToParent !== "subagent" &&
+                readCanMoveThreadWorkspace(threadRef.environmentId),
               canTurnIntoProject: canTurnThreadIntoProject(threadRef),
               canRename: !fromSearch,
               supports: {
@@ -2932,6 +2940,9 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
           case "rename":
             startThreadRename(threadRef, thread.title);
             return;
+          case "move-workspace":
+            openThreadWorkspaceDialog(threadRef, "project");
+            return;
           case "share-guest":
             openGuestShareDialog(threadRef);
             return;
@@ -2986,7 +2997,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                     gt('Delete thread "{title}"?', { title: thread.title }),
                     gt("This permanently clears conversation history for this thread."),
                   ].join("\n"),
-                  { variant: "destructive" },
+                  { variant: "destructive", confirmLabel: uiText("Delete task") },
                 ),
               );
               if (confirmed._tag === "Failure" || !confirmed.value) return;

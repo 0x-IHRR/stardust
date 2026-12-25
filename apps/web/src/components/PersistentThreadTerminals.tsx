@@ -10,6 +10,7 @@ import { projectScriptCwd, projectScriptRuntimeEnv } from "@t3tools/shared/proje
 import { resolveTerminalSessionLabel } from "@t3tools/shared/terminalLabelsCopy";
 import { useMessages } from "gt-react";
 import { memo, useEffect } from "react";
+import { usePanelAnimationSettings } from "../panelAnimations";
 import { useComposerDraftStore } from "../composerDraftStore";
 import { useStableCallback } from "../hooks/useStableCallback";
 import type { TerminalContextSelection } from "../lib/terminalContext";
@@ -151,6 +152,8 @@ export const PersistentThreadTerminalDrawer = memo(function PersistentThreadTerm
       })
     : {};
 
+  const { active: animationsActive } = usePanelAnimationSettings();
+
   const setTerminalHeight = (height: number) => {
     storeSetTerminalHeight(threadRef, height);
   };
@@ -204,8 +207,9 @@ export const PersistentThreadTerminalDrawer = memo(function PersistentThreadTerm
         "grid shrink-0 overflow-clip",
         active ? (visible ? "grid-rows-[1fr]" : "grid-rows-[0fr]") : "hidden",
         active &&
-          "[[data-panel-animations=true]_&]:transition-[grid-template-rows] [[data-panel-animations=true]_&]:duration-(--panel-animation-duration) [[data-panel-animations=true]_&]:ease-out",
-        active && visible && "[[data-panel-animations=true]_&]:starting:grid-rows-[0fr]!",
+          animationsActive &&
+          "transition-[grid-template-rows] duration-(--panel-animation-duration) ease-standard",
+        active && visible && animationsActive && "starting:grid-rows-[0fr]!",
       )}
     >
       <div className="min-h-0 overflow-clip">

@@ -14,6 +14,12 @@ export function resolveThreadDetailsCardDensity(
   return "essential";
 }
 
+/** The card's width and its gap to the canvas edges; the workbench uses a wider, tighter card. */
+export interface ThreadDetailsCardSize {
+  readonly width: number;
+  readonly gap: number;
+}
+
 export function resolveThreadDetailsCardLayout({
   container,
   narrowestWidth = container.width,
@@ -21,6 +27,7 @@ export function resolveThreadDetailsCardLayout({
   frame,
   overlapsDetailsCard = false,
   topInset = 0,
+  size,
 }: {
   container: { width: number; height: number };
   // While a panel animates the container, the card fits only if it fits at both ends.
@@ -29,9 +36,10 @@ export function resolveThreadDetailsCardLayout({
   frame: PreviewMiniPlayerFrame | null;
   overlapsDetailsCard?: boolean;
   topInset?: number;
+  size?: ThreadDetailsCardSize | null | undefined;
 }) {
-  const gap = THREAD_DETAILS_CARD_GAP;
-  const width = THREAD_DETAILS_CARD_WIDTH;
+  const gap = size?.gap ?? THREAD_DETAILS_CARD_GAP;
+  const width = size?.width ?? THREAD_DETAILS_CARD_WIDTH;
   const x = container.width - width - gap;
   // The transition ends are sampled once, so a resize mid-animation can leave them
   // wider than the container is now.

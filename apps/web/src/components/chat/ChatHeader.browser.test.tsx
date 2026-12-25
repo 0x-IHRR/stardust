@@ -24,7 +24,7 @@ vi.mock(import("~/hooks/useThreadActionMenu"), () => ({
 import { render, stubGlobal } from "../../../test/render";
 import { ChatHeader } from "./ChatHeader";
 
-function header(title: string) {
+function header(title: string, openParent?: () => void) {
   return (
     <>
       <ChatHeader
@@ -33,8 +33,7 @@ function header(title: string) {
         activeThreadTitle={title}
         isServerThread
         activeProject={null}
-        parentThreadLink={null}
-        onOpenThread={() => {}}
+        parentThreadLink={openParent ? { title: "星尘总管家", open: openParent } : null}
         rightPanelOpen={false}
         onNewThreadInProject={() => {}}
       />
@@ -102,4 +101,14 @@ it("keeps the Escape that cancels a rename from also reaching window shortcuts",
   await expect.element(input).not.toBeInTheDocument();
   expect(persisted.title).toBe("New thread");
   expect(windowEscapes).toEqual([true]);
+});
+
+it("opens the parent from the child conversation breadcrumb", async () => {
+  const openParent = vi.fn();
+  await using screen = await render(header("Child conversation", openParent));
+  const parent = screen.getByRole("button", { name: "Open parent thread: 星尘总管家" });
+  await expect.element(parent).toBeVisible();
+  expect(parent.element().closest("nav")).not.toBeNull();
+  await parent.click();
+  expect(openParent).toHaveBeenCalledOnce();
 });

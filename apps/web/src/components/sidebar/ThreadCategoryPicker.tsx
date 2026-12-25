@@ -1,7 +1,7 @@
 import { stardustDisplayText } from "@t3tools/shared/stardustDisplayText";
 import { useUiText } from "~/i18n/useUiText";
 import { useSidebarCategories } from "~/hooks/useSidebarCategories";
-import { XIcon } from "lucide-react";
+import { XIcon } from "~/components/stardust-icons";
 import {
   openThreadCategoryPicker,
   setThreadCategory,

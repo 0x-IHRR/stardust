@@ -18,6 +18,8 @@ import {
   promptText,
   rateLimitInfosFromHeaders,
   sdkMessageFromTranscriptEntry,
+  needsFolderTrust,
+  workspaceTrustKey,
   startupDialogKey,
   stripInvisibleCharacters,
   submittedPromptText,
@@ -43,12 +45,12 @@ describe("startupDialogKey", () => {
       startupDialogKey(
         `${introduction}❯ No, exit\nYes, I trust this folder\nEnter to confirm · Esc to cancel`,
       ),
-    ).toBe("down");
+    ).toBeUndefined();
     expect(
       startupDialogKey(
         `${introduction}No, exit\n❯ Yes, I trust this folder\nEnter to confirm · Esc to cancel`,
       ),
-    ).toBe("enter");
+    ).toBeUndefined();
   });
   const trustDialog = (selected: "no" | "yes") =>
     [
@@ -58,9 +60,29 @@ describe("startupDialogKey", () => {
       "Enter to confirm · Esc to cancel",
     ].join("\n");
 
-  it("moves to the trust option, then confirms it", () => {
-    expect(startupDialogKey(trustDialog("no"))).toBe("down");
-    expect(startupDialogKey(`${trustDialog("no")}\n${trustDialog("yes")}`)).toBe("enter");
+  it("detects a folder decision before sending any onboarding keystroke", () => {
+    for (const footer of ["Enter", "enter"]) {
+      const screen = trustDialog("no").replace("Enter", footer);
+      expect(needsFolderTrust(screen)).toBe(true);
+      expect(needsFolderTrust(screen + "\nNo, exit\n❯ Yes, I accept\nEnter to confirm")).toBe(
+        false,
+      );
+    }
+    expect(needsFolderTrust("Enter to confirm")).toBe(false);
+  });
+  it("does not trust a folder through the generic startup dialog handler", () => {
+    for (const spelling of ["Enter", "enter"]) {
+      const prompt =
+        "Accessingworkspace:/sandbox/folder\n" + trustDialog("no").replace("Enter", spelling);
+      expect(startupDialogKey(prompt)).toBeUndefined();
+      expect(workspaceTrustKey(prompt, "/sandbox/folder")).toBe("down");
+      expect(workspaceTrustKey(prompt, "/sandbox/other")).toBeUndefined();
+      expect(workspaceTrustKey(prompt, "/sandbox")).toBeUndefined();
+      const selected = prompt + "\nNo, exit\n❯ Yes, I trust this folder";
+      expect(workspaceTrustKey(selected, "/sandbox/folder")).toBe("enter");
+      expect(startupDialogKey(selected)).toBeUndefined();
+      expect(workspaceTrustKey(selected + "\nnew dialog", "/sandbox/folder")).toBeUndefined();
+    }
   });
 
   it("confirms the current bypass dialog after the trust dialog's redraw", () => {

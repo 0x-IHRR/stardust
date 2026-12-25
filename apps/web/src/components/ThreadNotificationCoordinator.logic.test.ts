@@ -263,3 +263,20 @@ describe("isSnoozedForNotification", () => {
     expect(isSnoozedForNotification(shell, completedAt, now)).toBe(expected);
   });
 });
+
+it("alerts once for a continuous batch of seven Bot approvals and again after the batch clears", () => {
+  const { observe, notify } = harness();
+  observe(working);
+  const request = (id: string) => ({
+    ...working,
+    requestId: id,
+    attention: "approval:" + id,
+    approvalBatch: "review-run",
+  });
+  for (let i = 0; i < 7; i++) observe(request(String(i)));
+  expect(notify).toHaveBeenCalledTimes(1);
+  observe(working);
+  observe(request("new"));
+  observe({ ...working, requestId: "question", attention: "input:question" });
+  expect(notify).toHaveBeenCalledTimes(3);
+});

@@ -12,7 +12,7 @@ import {
   FolderClosedIcon,
   FolderGit2Icon,
   FolderIcon,
-} from "lucide-react";
+} from "~/components/stardust-icons";
 import { cn } from "~/lib/utils";
 import { DiffStatLabel, hasNonZeroStat } from "./DiffStatLabel";
 import { PierreEntryIcon } from "./PierreEntryIcon";

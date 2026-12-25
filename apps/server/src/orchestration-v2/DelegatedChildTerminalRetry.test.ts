@@ -1,3 +1,4 @@
+import { routeToProject } from "./chiefRouting.ts";
 import { assert, it } from "@effect/vitest";
 import {
   CommandId,
@@ -216,6 +217,7 @@ const runDelegation = (input: {
 
       yield* orchestrator.dispatch({
         type: "delegated_task.request",
+        ...routeToProject(ProjectId.make("project:other")),
         commandId: CommandId.make("delegate"),
         parentThreadId,
         parentRunId: parentRun.id,

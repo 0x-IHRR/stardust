@@ -1,5 +1,6 @@
 import {
   AntigravitySettings,
+  ClaudeSettings,
   CodexSettings,
   ProviderDriverKind,
   type ProviderInstallCancelInput,
@@ -18,6 +19,7 @@ import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 
+import * as ClaudeInstallation from "./ClaudeInstallation.ts";
 import * as CodexInstallation from "./CodexInstallation.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as AntigravityInstallation from "./AntigravityInstallation.ts";
@@ -26,6 +28,8 @@ import * as ProviderInstanceRegistry from "./ProviderInstanceRegistry.ts";
 import * as ProviderRegistry from "./ProviderRegistry.ts";
 import { mergeProviderInstanceEnvironment } from "@t3tools/provider-core/server/instanceEnvironment";
 
+const CLAUDE = ProviderDriverKind.make("claudeAgent");
+const decodeClaudeSettings = Schema.decodeUnknownEffect(ClaudeSettings);
 const ANTIGRAVITY = ProviderDriverKind.make("antigravity");
 const hasBinaryPath = Schema.is(Schema.Struct({ binaryPath: Schema.String }));
 const decodeCodexSettings = Schema.decodeUnknownEffect(CodexSettings);
@@ -50,6 +54,7 @@ export class ProviderInstallation extends Context.Service<
 >()("t3/provider/providerInstallation") {}
 
 const make = Effect.fn("makeProviderInstallation")(function* () {
+  const claudeInstallation = yield* ClaudeInstallation.make();
   const antigravityInstallation = yield* AntigravityInstallation.AntigravityInstallation;
   const codexInstallation = yield* CodexInstallation.CodexInstallation;
   const instances = yield* ProviderInstanceRegistry.ProviderInstanceRegistry;
@@ -76,6 +81,28 @@ const make = Effect.fn("makeProviderInstallation")(function* () {
       ),
     );
     return deriveProviderInstanceConfigMap(current);
+  });
+
+  const isClaude = (instanceId: ProviderInstanceId) =>
+    instances
+      .getInstance(instanceId)
+      .pipe(Effect.map((instance) => instance?.driverKind === CLAUDE));
+
+  const requireDefaultClaude = Effect.fn("ProviderInstallation.requireDefaultClaude")(function* (
+    instanceId: ProviderInstanceId,
+    operation: string,
+  ) {
+    const invalid = () =>
+      new ProviderSetupError({
+        instanceId,
+        operation,
+        detail: "Automatic Claude Code installation requires the default executable.",
+      });
+    const entries = yield* readEntries(instanceId, operation);
+    const config = yield* decodeClaudeSettings(entries[instanceId]?.config ?? {}).pipe(
+      Effect.mapError(invalid),
+    );
+    if (!["", "claude"].includes(config.binaryPath.trim())) return yield* invalid();
   });
 
   const requireInstance = Effect.fn("ProviderInstallation.requireInstance")(function* (
@@ -154,6 +181,20 @@ const make = Effect.fn("makeProviderInstallation")(function* () {
   });
 
   const start = Effect.fn("ProviderInstallation.start")(function* (input: ProviderSetupInput) {
+    if (yield* isClaude(input.instanceId)) {
+      yield* requireDefaultClaude(input.instanceId, "install");
+      return yield* claudeInstallation.start(
+        instances.listInstances.pipe(
+          Effect.flatMap((all) =>
+            Effect.forEach(
+              all.filter((instance) => instance.driverKind === CLAUDE && instance.enabled),
+              (instance) => providers.refreshInstance(instance.instanceId),
+              { discard: true },
+            ),
+          ),
+        ),
+      );
+    }
     const { installation, driver } = yield* requireInstance(input.instanceId, "install", true);
     const started = yield* installation.start.pipe(Effect.mapError(failure(input.instanceId)));
     if (
@@ -189,6 +230,9 @@ const make = Effect.fn("makeProviderInstallation")(function* () {
   const cancel = Effect.fn("ProviderInstallation.cancel")(function* (
     input: ProviderInstallCancelInput,
   ) {
+    if (yield* isClaude(input.instanceId)) {
+      return yield* claudeInstallation.cancel(input.operationId);
+    }
     const { installation } = yield* requireInstance(input.instanceId, "cancel-install");
     return yield* installation
       .cancel(input.operationId)
@@ -199,19 +243,25 @@ const make = Effect.fn("makeProviderInstallation")(function* () {
   // lookup runs then, in the background, unless update checks are off.
   const subscribe = (input: ProviderSetupInput) =>
     Stream.unwrap(
-      requireInstance(input.instanceId, "observe-install").pipe(
-        Effect.tap(({ installation }) =>
-          settings.getSettings.pipe(
-            Effect.flatMap((current) =>
-              current.enableProviderUpdateChecks
-                ? Effect.forkDetach(installation.checkForUpdate)
-                : Effect.void,
+      Effect.gen(function* () {
+        if (yield* isClaude(input.instanceId)) {
+          yield* requireDefaultClaude(input.instanceId, "observe-install");
+          return claudeInstallation.changes;
+        }
+        return yield* requireInstance(input.instanceId, "observe-install").pipe(
+          Effect.tap(({ installation }) =>
+            settings.getSettings.pipe(
+              Effect.flatMap((current) =>
+                current.enableProviderUpdateChecks
+                  ? Effect.forkDetach(installation.checkForUpdate)
+                  : Effect.void,
+              ),
+              Effect.ignore,
             ),
-            Effect.ignore,
           ),
-        ),
-        Effect.map(({ installation }) => installation.changes),
-      ),
+          Effect.map(({ installation }) => installation.changes),
+        );
+      }),
     );
 
   const remove = Effect.fn("ProviderInstallation.remove")(function* (input: ProviderSetupInput) {

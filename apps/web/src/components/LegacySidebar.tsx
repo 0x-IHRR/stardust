@@ -1,3 +1,5 @@
+import { openThreadWorkspaceDialog, readCanMoveThreadWorkspace } from "../state/threadWorkspace";
+import { msg, useMessages } from "gt-react";
 import { stardustDisplayText } from "@t3tools/shared/stardustDisplayText";
 import { platformProfile } from "~/lib/PlatformProfile";
 import { inboxLabel } from "~/i18n/inboxLabel";
@@ -25,7 +27,7 @@ import {
   SearchIcon,
   SquarePenIcon,
   TriangleAlertIcon,
-} from "lucide-react";
+} from "~/components/stardust-icons";
 import {
   ChangeRequestStatusIcon,
   prStatusIndicator,
@@ -1453,6 +1455,7 @@ interface SidebarProjectItemProps {
 }
 const SidebarProjectItem = memo(function SidebarProjectItem(props: SidebarProjectItemProps) {
   const uiText = useUiText();
+  const messages = useMessages();
   const {
     project,
     isThreadListExpanded,
@@ -1930,7 +1933,7 @@ const SidebarProjectItem = memo(function SidebarProjectItem(props: SidebarProjec
                         "This permanently clears any archived conversation history.",
                         "This removes only this project entry.",
                       ].join("\n"),
-                  { variant: "destructive" },
+                  { variant: "destructive", confirmLabel: uiText("Remove project") },
                 );
                 if (!confirmed) {
                   return;
@@ -1980,7 +1983,10 @@ const SidebarProjectItem = memo(function SidebarProjectItem(props: SidebarProjec
       "This permanently clears any archived conversation history.",
       "This removes only this project entry.",
     ].join("\n");
-    const confirmed = await api.dialogs.confirm(message, { variant: "destructive" });
+    const confirmed = await api.dialogs.confirm(message, {
+      variant: "destructive",
+      confirmLabel: uiText("Remove project"),
+    });
     if (!confirmed) {
       return;
     }
@@ -2271,6 +2277,7 @@ const SidebarProjectItem = memo(function SidebarProjectItem(props: SidebarProjec
       if (appSettingsConfirmThreadArchive) {
         const confirmed = await api.dialogs.confirm(
           `Archive ${count} thread${count === 1 ? "" : "s"}?`,
+          { confirmLabel: uiText("Archive") },
         );
         if (!confirmed) return;
       }
@@ -2320,7 +2327,7 @@ const SidebarProjectItem = memo(function SidebarProjectItem(props: SidebarProjec
           `Delete ${count} thread${count === 1 ? "" : "s"}?`,
           "This permanently clears conversation history for these threads.",
         ].join("\n"),
-        { variant: "destructive" },
+        { variant: "destructive", confirmLabel: uiText("Delete task") },
       );
       if (!confirmed) return;
     }
@@ -2623,6 +2630,17 @@ const SidebarProjectItem = memo(function SidebarProjectItem(props: SidebarProjec
           : []),
         { id: "set-category", label: uiText("Change category…") },
         { id: "move-project", label: uiText("Move to project…") },
+        ...(thread.archivedAt === null &&
+        thread.lineage.relationshipToParent !== "subagent" &&
+        readCanMoveThreadWorkspace(thread.environmentId)
+          ? [
+              {
+                id: "move-workspace",
+                label: messages(msg("Move workspace to project…")),
+                disabled: !threadRuntimeCanArchive(thread.runtime),
+              },
+            ]
+          : []),
         ...(useThreadPlacementStore.getState().placements[threadKey]
           ? [{ id: "restore-project", label: uiText("Restore original project grouping") }]
           : []),
@@ -2642,6 +2660,12 @@ const SidebarProjectItem = memo(function SidebarProjectItem(props: SidebarProjec
     );
     if (clicked === "set-category") {
       openThreadCategoryPicker({ threadKey, title: thread.title });
+      return;
+    }
+    if (clicked === "move-workspace") {
+      if (readCanMoveThreadWorkspace(thread.environmentId)) {
+        openThreadWorkspaceDialog(threadRef, "project");
+      }
       return;
     }
     if (clicked === "move-project") {
@@ -2717,7 +2741,7 @@ const SidebarProjectItem = memo(function SidebarProjectItem(props: SidebarProjec
           `Delete thread "${stardustDisplayText(thread.title)}"?`,
           "This permanently clears conversation history for this thread.",
         ].join("\n"),
-        { variant: "destructive" },
+        { variant: "destructive", confirmLabel: uiText("Delete task") },
       );
       if (!confirmed) {
         return;
@@ -4601,6 +4625,7 @@ export default function LegacySidebar(props: { routeReveal: SidebarRouteReveal }
       try {
         confirmed = await ensureLocalApi().dialogs.confirm(
           getDesktopUpdateInstallConfirmationMessage(desktopUpdateState),
+          { confirmLabel: uiText("Install update") },
         );
       } catch (error) {
         setDesktopUpdateActionPending(false);

@@ -1,6 +1,6 @@
 import { uiText } from "../../i18n";
 import { useEffect, useState } from "react";
-import { CheckIcon, RefreshCwIcon } from "lucide-react";
+import { CheckIcon, RefreshCwIcon } from "~/components/stardust-icons";
 export function UsageRefreshButton({
   busy,
   disabled,

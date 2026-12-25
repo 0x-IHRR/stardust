@@ -8,6 +8,8 @@ export type ThreadNotificationKind = "input" | "completion" | "waiting";
 export interface ThreadNotificationObservation {
   /** Status and request key, or status and run without a request, while the thread needs attention. */
   readonly attention: string | null;
+  /** Group only a continuous batch of Bot approvals. Request identities stay distinct. */
+  readonly approvalBatch?: string;
   /** The pending request's id, when it has one; null whenever attention is. */
   readonly requestId: string | null;
   /** The thread is idle and its latest run completed. */
@@ -76,6 +78,7 @@ export function createThreadNotificationGate<Key>(
       attended.delete(key);
       return false;
     }
+    if (next.approvalBatch && next.approvalBatch === prior?.approvalBatch) return false;
     if (next.requestId === null) return next.attention !== prior?.attention;
     const seen = attended.get(key);
     if (seen?.has(next.attention)) return false;

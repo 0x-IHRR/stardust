@@ -1,3 +1,4 @@
+import { openThreadWorkspaceDialog, readCanMoveThreadWorkspace } from "../state/threadWorkspace";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { scopeProjectRef } from "@t3tools/client-runtime/environment";
 import { requestCustomSnooze } from "../components/CustomSnoozeDialog";
@@ -53,6 +54,7 @@ import { useCopyToClipboard } from "./useCopyToClipboard";
 import { useNewThreadHandler } from "./useHandleNewThread";
 import { useClientSettings } from "./useSettings";
 import { canTurnThreadIntoProject, useThreadActions } from "./useThreadActions";
+import { uiText } from "../i18n";
 
 function failureToast(title: string, error: unknown) {
   toastManager.add(
@@ -151,6 +153,10 @@ export function useThreadActionMenu(input: {
       supports,
       snoozePresets,
       canShareWithGuest,
+      canMoveWorkspace:
+        thread.archivedAt === null &&
+        thread.lineage.relationshipToParent !== "subagent" &&
+        readCanMoveThreadWorkspace(threadRef.environmentId),
       canTurnIntoProject: canTurnThreadIntoProject(threadRef),
     });
     const run = async (action: ThreadActionMenuId) => {
@@ -270,6 +276,9 @@ export function useThreadActionMenu(input: {
         case "mark-unread":
           markThreadUnread(threadRef);
           return;
+        case "move-workspace":
+          openThreadWorkspaceDialog(threadRef, "project");
+          return;
         case "share-guest":
           openGuestShareDialog(threadRef);
           return;
@@ -320,7 +329,9 @@ export function useThreadActionMenu(input: {
         case "archive": {
           if (confirmThreadArchive) {
             const confirmed = await settlePromise(() =>
-              api.dialogs.confirm(m(msg('Archive thread "{title}"?', { title: thread.title }))),
+              api.dialogs.confirm(m(msg('Archive thread "{title}"?', { title: thread.title })), {
+                confirmLabel: uiText("Archive"),
+              }),
             );
             if (confirmed._tag === "Failure" || !confirmed.value) return;
           }
@@ -348,7 +359,7 @@ export function useThreadActionMenu(input: {
                   m(msg('Delete thread "{title}"?', { title: thread.title })),
                   m(msg("This permanently clears conversation history for this thread.")),
                 ].join("\n"),
-                { variant: "destructive" },
+                { variant: "destructive", confirmLabel: uiText("Delete task") },
               ),
             );
             if (confirmed._tag === "Failure" || !confirmed.value) return;

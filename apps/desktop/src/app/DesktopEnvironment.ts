@@ -33,6 +33,7 @@ export interface MakeDesktopEnvironmentInput {
   readonly isPackaged: boolean;
   readonly resourcesPath: string;
   readonly runningUnderArm64Translation: boolean;
+  readonly betaDisplayName?: string;
 }
 
 export class DesktopEnvironment extends Context.Service<
@@ -179,10 +180,13 @@ const make = Effect.fn("desktop.environment.make")(function* (
     input.isPackaged && input.platform === "win32"
       ? path.join(input.resourcesPath, "server.asar")
       : appRoot;
-  const branding = resolveDesktopAppBranding({
+  const defaultBranding = resolveDesktopAppBranding({
     isDevelopment,
     appVersion: input.appVersion,
   });
+  const branding = input.betaDisplayName
+    ? { ...defaultBranding, displayName: input.betaDisplayName }
+    : defaultBranding;
   const windowsBranding =
     input.platform === "win32"
       ? {

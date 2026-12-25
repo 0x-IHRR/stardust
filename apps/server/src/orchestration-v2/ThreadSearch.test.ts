@@ -286,6 +286,59 @@ it.effect("ThreadSearch excludes legacy placeholders still in the index", () =>
 );
 
 it.layer(layerTest)("ThreadSearch", (it) => {
+  it.effect(
+    "recovers twenty details with five corrections, five unknowns and cross-project distractors",
+    () =>
+      Effect.gen(function* () {
+        const store = yield* ProjectionStore.ProjectionStoreV2;
+        const search = yield* ThreadSearch.ThreadSearch;
+        const projectId = ProjectId.make("project:chief-memory");
+        const other = ProjectId.make("project:other-memory");
+        const id = ThreadId.make("chief-memory");
+        const wrong = ThreadId.make("other-memory");
+        yield* createProject(projectId);
+        yield* createProject(other);
+        yield* store.apply(thread(id, projectId));
+        yield* store.apply(thread(wrong, other));
+        for (let i = 0; i < 60; i++) {
+          yield* store.apply(
+            message(id, "detail-" + i, "user", `档案 jewel${100 + i} 原值${i * 31}`, {
+              minute: i * 2,
+            }),
+          );
+          yield* store.apply(
+            message(id, "reply-" + i, "assistant", "已记录", { minute: i * 2 + 1 }),
+          );
+          if (i < 20)
+            yield* store.apply(
+              message(wrong, "distractor-" + i, "user", `jewel${100 + i} 干扰`, { minute: 180 }),
+            );
+        }
+        for (let i = 0; i < 5; i++)
+          yield* store.apply(
+            message(id, "fix-" + i, "user", `jewel${100 + i} 更正为${i + 7}`, { minute: 130 + i }),
+          );
+        for (let j = 0; j < 25; j++) {
+          const i = (j * 7) % 25;
+          const { matches } = yield* search.searchThreads({
+            projectId,
+            query: `jewel${i < 20 ? 100 + i : 200 + i}`,
+          });
+          if (i >= 20) {
+            assert.isEmpty(matches);
+            continue;
+          }
+          const expected = MessageId.make((i < 5 ? "fix-" : "detail-") + i);
+          assert.equal(matches[0]?.threadId, id);
+          const recovered = (yield* store.getThreadRecords(id, ["messages"])).messages.findLast(
+            (m) => m.text.includes(`jewel${100 + i}`),
+          );
+          assert.equal(recovered?.id, expected);
+          const original = yield* store.getMessagesById(id, [expected]);
+          assert.include(original.get(expected)!.text, i < 5 ? `更正为${i + 7}` : `原值${i * 31}`);
+        }
+      }),
+  );
   it.effect("reads the newest hits without sorting all of them", () =>
     Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient;

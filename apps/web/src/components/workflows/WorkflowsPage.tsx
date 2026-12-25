@@ -2,7 +2,7 @@ import { workflowReferenceThreadId } from "@t3tools/client-runtime/workflows";
 import { EnvironmentId, type WorkflowRunSubject } from "@t3tools/contracts";
 import { Link, useNavigate, useSearch } from "@tanstack/react-router";
 import { T, useGT } from "gt-react";
-import { FileCode2Icon } from "lucide-react";
+import { FileCode2Icon } from "~/components/stardust-icons";
 import { lazy, Suspense, useState, type MouseEvent } from "react";
 
 import { isElectron } from "~/env";
@@ -48,7 +48,10 @@ export interface WorkflowsSearch extends WorkflowPaneState {
   readonly file?: string;
 }
 
+import { useDeskInbox, useOpenInboxEntry } from "../workdesk/useWorkdesk";
 export function WorkflowsPage() {
+  const { actions } = useDeskInbox();
+  const open = useOpenInboxEntry();
   const search = useSearch({ from: "/_chat/workflows" });
   const navigate = useNavigate();
   const gt = useGT();
@@ -300,6 +303,13 @@ export function WorkflowsPage() {
               onOpenDefinitions={() => openDefinitions(null)}
               environmentId={environmentId}
               selectedRunId={search.run ?? null}
+              otherActions={
+                environmentId === primaryEnvironmentId
+                  ? actions
+                      .filter((e) => !e.id.startsWith("workflow:"))
+                      .map((e) => ({ id: e.id, title: e.title, open: () => open(e) }))
+                  : []
+              }
               paneOpen={paneOpen}
               shownTab={shownTab}
               onSelect={(runId) => select({ ...env, ...(runId === null ? {} : { run: runId }) })}

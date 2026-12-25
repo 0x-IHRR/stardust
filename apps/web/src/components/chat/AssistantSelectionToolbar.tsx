@@ -4,7 +4,7 @@ import {
   type AssistantCitation,
   type ScopedThreadRef,
 } from "@t3tools/contracts";
-import { MessageSquarePlusIcon, QuoteIcon } from "lucide-react";
+import { MessageSquarePlusIcon, QuoteIcon } from "~/components/stardust-icons";
 import { use, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import {

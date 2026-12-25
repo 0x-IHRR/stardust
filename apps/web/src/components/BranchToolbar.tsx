@@ -21,7 +21,7 @@ import {
   FolderIcon,
   PlusIcon,
   ScaleIcon,
-} from "lucide-react";
+} from "~/components/stardust-icons";
 import {
   type Ref,
   type MouseEvent as ReactMouseEvent,

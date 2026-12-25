@@ -1,5 +1,5 @@
 import type { StorageTidyItem, StorageTidyOperation, StorageTidyVolume } from "@t3tools/contracts";
-import { LifeBuoyIcon } from "lucide-react";
+import { LifeBuoyIcon } from "~/components/stardust-icons";
 
 import { readUiLocale } from "~/i18n";
 import { useUiText } from "~/i18n/useUiText";

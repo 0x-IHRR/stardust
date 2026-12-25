@@ -6,8 +6,8 @@
  */
 
 :root {
-  --v9-spring: cubic-bezier(0.3, 0.7, 0.2, 1);
-  --v9-ease-exit: cubic-bezier(0.4, 0, 0.85, 0.6);
+  --v9-spring: var(--motion-ease-standard);
+  --v9-ease-exit: var(--motion-ease-exit);
   --v9-ac: var(--primary, #ff5a1f);
   --v9-ac-soft: color-mix(in srgb, var(--primary, #ff5a1f) 10%, transparent);
   --v9-ac-glow: color-mix(in srgb, var(--primary, #ff5a1f) 24%, transparent);
@@ -31,9 +31,7 @@
   --v9-bad-bg: rgba(255, 59, 48, 0.12);
   --v9-blue: #007aff;
   --v9-blue-bg: rgba(0, 122, 255, 0.12);
-  --v9-shadow-float:
-    0 0 0 0.5px rgba(0, 0, 0, 0.09), 0 16px 40px -8px rgba(0, 0, 0, 0.16),
-    0 4px 12px rgba(0, 0, 0, 0.05);
+  --v9-shadow-float: var(--elevation-3);
 }
 
 html.dark,
@@ -58,7 +56,7 @@ html.dark,
   --v9-bad-bg: rgba(255, 69, 58, 0.16);
   --v9-blue: #0a84ff;
   --v9-blue-bg: rgba(10, 132, 255, 0.18);
-  --v9-shadow-float: 0 0 0 0.5px rgba(255, 255, 255, 0.14), 0 20px 50px rgba(0, 0, 0, 0.65);
+  --v9-shadow-float: var(--elevation-3);
 }
 
 /* ==================== 1. Model Picker Popover (V9 .model-picker-pop) ==================== */
@@ -78,8 +76,8 @@ html:root [data-slot="popover-popup"][data-v9-model-picker-popup] {
   opacity: 1;
   transform: scale(1) translateY(0);
   transition:
-    transform 240ms var(--v9-spring),
-    opacity 180ms ease;
+    transform var(--motion-expand) var(--v9-spring),
+    opacity var(--motion-exit) var(--motion-ease-standard);
 }
 
 html:root [data-slot="popover-popup"][data-v9-model-picker-popup][data-align="start"] {
@@ -95,8 +93,8 @@ html:root [data-slot="popover-popup"][data-v9-model-picker-popup][data-ending-st
   opacity: 0;
   transform: scale(0.94) translateY(6px);
   transition:
-    transform 150ms var(--v9-ease-exit),
-    opacity 130ms ease;
+    transform var(--motion-swap) var(--v9-ease-exit),
+    opacity var(--motion-hover) var(--motion-ease-standard);
 }
 
 html:root [data-slot="popover-popup"][data-v9-model-picker-popup] > [data-slot="popover-viewport"] {
@@ -126,9 +124,9 @@ html:root [data-slot="popover-popup"][data-v9-model-picker-popup] > [data-slot="
   border: 1px solid transparent;
   margin-bottom: 8px;
   transition:
-    background 180ms ease,
-    border-color 180ms ease,
-    box-shadow 180ms ease;
+    background var(--motion-exit) var(--motion-ease-standard),
+    border-color var(--motion-exit) var(--motion-ease-standard),
+    box-shadow var(--motion-exit) var(--motion-ease-standard);
 }
 
 [data-v9-mp-search]:focus-within {
@@ -150,7 +148,7 @@ html:root [data-slot="popover-popup"][data-v9-model-picker-popup] > [data-slot="
   height: 14px;
   flex-shrink: 0;
   color: var(--v9-fg-3);
-  transition: color 180ms ease;
+  transition: color var(--motion-exit) var(--motion-ease-standard);
 }
 
 [data-v9-mp-search]:focus-within [data-v9-mp-search-icon] {
@@ -238,8 +236,8 @@ html:root:is([data-theme-id="apple"], [data-theme-id="stardust"]).dark
   background: transparent;
   border: 0;
   transition:
-    background 150ms ease,
-    color 150ms ease;
+    background var(--motion-swap) var(--motion-ease-standard),
+    color var(--motion-swap) var(--motion-ease-standard);
 }
 
 [data-v9-mp-tab]:hover:not(:disabled) {
@@ -299,7 +297,7 @@ html:root:is([data-theme-id="apple"], [data-theme-id="stardust"]).dark
   width: 100%;
   color: var(--v9-fg);
   background: transparent;
-  transition: background 140ms ease;
+  transition: background var(--motion-swap) var(--motion-ease-standard);
 }
 
 [data-v9-mp-item]:hover:not([data-disabled]),
@@ -385,7 +383,7 @@ html:root:is([data-theme-id="apple"], [data-theme-id="stardust"]).dark
 
 [data-v9-mp-fav-btn] {
   opacity: 0;
-  transition: opacity 150ms ease;
+  transition: opacity var(--motion-swap) var(--motion-ease-standard);
 }
 
 [data-v9-mp-item]:hover [data-v9-mp-fav-btn],
@@ -398,6 +396,145 @@ html:root:is([data-theme-id="apple"], [data-theme-id="stardust"]).dark
   [data-v9-mp-fav-btn] {
     opacity: 1;
   }
+}
+
+/* ==================== B+ (DESIGN.md 选模型弹窗) ==================== */
+/* About 292 wide. The icon strip on top: 「常用」 star first, then each account's logo with its
+   number; ‹ › page through it. Rows are 30 tall, the logo (in 常用) and the name, the shortcut
+   right after the name. No quota, no levels. Selection is grey, never a dark block. */
+html:root [data-slot="popover-popup"][data-v9-model-picker-popup] {
+  width: 292px;
+  padding: 8px;
+  border-radius: var(--radius-popup, 18px);
+}
+[data-v9-mp-search][data-idle] {
+  position: absolute;
+  inset: 0 0 auto;
+  z-index: -1;
+  margin: 0;
+  opacity: 0;
+  pointer-events: none;
+}
+[data-v9-mp-strip] {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin-bottom: 2px;
+}
+[data-v9-mp-page] {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 22px;
+  height: 30px;
+  border-radius: 7px;
+  color: #8a8f98;
+  background: rgb(120 120 128 / 0.07);
+  cursor: pointer;
+}
+[data-v9-mp-page] svg {
+  width: 13px;
+  height: 13px;
+}
+[data-v9-mp-page]:hover:not(:disabled) {
+  color: var(--v9-fg);
+  background: rgb(120 120 128 / 0.13);
+}
+[data-v9-mp-page]:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+html:root [data-v9-mp-strip] [data-v9-mp-tabs] {
+  flex: 1 1 0;
+  min-width: 0;
+  gap: 4px;
+  padding: 0;
+  margin: 0;
+  border: 0;
+  overflow-x: auto;
+  scroll-behavior: smooth;
+}
+html:root [data-v9-mp-strip] [data-v9-mp-tab] {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 30px;
+  padding: 0;
+  border-radius: 8px;
+  color: var(--v9-fg-2);
+  background: transparent;
+}
+html:root [data-v9-mp-strip] [data-v9-mp-tab]:hover:not(:disabled) {
+  background: rgb(120 120 128 / 0.08);
+}
+html:root [data-v9-mp-strip] [data-v9-mp-tab][aria-pressed="true"] {
+  background: rgb(120 120 128 / 0.14);
+  color: var(--v9-fg);
+}
+[data-v9-mp-fav-icon] {
+  width: 16px;
+  height: 16px;
+  fill: currentColor;
+}
+[data-v9-mp-tile] {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  border-radius: 6px;
+  background: #ffffff;
+  box-shadow: 0 0 0 0.5px rgb(0 0 0 / 0.12);
+}
+.dark [data-v9-mp-tile] {
+  background: rgb(255 255 255 / 0.1);
+}
+html:root [data-v9-mp-strip] [data-v9-mp-tab] [data-v9-mp-tile] svg {
+  width: 13px;
+  height: 13px;
+}
+[data-v9-mp-section] {
+  padding: 6px 8px 2px;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: #9aa0a8;
+}
+html:root [data-v9-mp-item] {
+  min-height: 30px;
+  height: 30px;
+  padding: 0 8px;
+  border-radius: 7px;
+  font-size: 13px;
+}
+html:root [data-v9-mp-item]:hover:not([data-disabled]),
+html:root [data-v9-mp-item][data-highlighted]:not([data-disabled]) {
+  background: rgb(120 120 128 / 0.07);
+}
+html:root [data-v9-mp-item][data-v9-selected="true"],
+html:root [data-v9-mp-item][data-v9-selected="true"][data-highlighted]:not([data-disabled]) {
+  background: rgb(120 120 128 / 0.12);
+  font-weight: 600;
+}
+html:root [data-v9-mp-item] [data-v9-mp-name] {
+  flex: 0 1 auto;
+  font-size: 13px;
+}
+html:root [data-v9-mp-item] [data-v9-mp-kbd] {
+  height: auto;
+  min-width: 0;
+  padding: 0;
+  background: transparent;
+  box-shadow: none;
+  font-size: 11px;
+  font-weight: 500;
+  color: #a1a6ae;
+}
+html:root [data-v9-mp-item] [data-v9-mp-check] {
+  color: var(--v9-fg);
+}
+html:root [data-v9-mp-list-wrap] {
+  max-height: 150px;
+  margin-bottom: 6px;
 }
 
 /* ==================== 5. Cosmic Effort Slider Box (V9 .cosmic-embed-box) ==================== */
@@ -458,7 +595,7 @@ html:root:is([data-theme-id="apple"], [data-theme-id="stardust"]).dark
 }
 
 [data-cosmic-story] {
-  animation: v16-story-fade 200ms ease;
+  animation: v16-story-fade var(--motion-enter) var(--motion-ease-standard);
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -520,8 +657,8 @@ html:root:is([data-theme-id="apple"], [data-theme-id="stardust"]).dark
   cursor: pointer;
   white-space: nowrap;
   transition:
-    color 160ms ease,
-    background 160ms ease;
+    color var(--motion-swap) var(--motion-ease-standard),
+    background var(--motion-swap) var(--motion-ease-standard);
 }
 
 [data-cosmic-tier-scale] button:hover:not(:disabled) {
@@ -598,7 +735,7 @@ html:root:is([data-theme-id="apple"], [data-theme-id="stardust"]).dark
   background: transparent;
   border: 0;
   cursor: pointer;
-  transition: color 180ms ease;
+  transition: color var(--motion-exit) var(--motion-ease-standard);
 }
 
 [data-composer-permissions-segment] [data-composer-permission-option]:hover:not(:disabled) {
@@ -657,8 +794,8 @@ html:root [data-chat-provider-model-picker="true"][data-v9-unified-model-btn="tr
   max-width: 248px;
   border: 0;
   transition:
-    background 160ms ease,
-    transform 180ms var(--v9-spring);
+    background var(--motion-swap) var(--motion-ease-standard),
+    transform var(--motion-exit) var(--v9-spring);
 }
 
 html:root [data-chat-provider-model-picker="true"][data-v9-unified-model-btn="true"]:hover,
@@ -710,9 +847,9 @@ html:root:is([data-theme-id="apple"], [data-theme-id="stardust"]) [data-composer
   flex-shrink: 0;
   border: 0;
   transition:
-    background 160ms ease,
-    transform 160ms var(--v9-spring),
-    border-color 160ms ease;
+    background var(--motion-swap) var(--motion-ease-standard),
+    transform var(--motion-swap) var(--v9-spring),
+    border-color var(--motion-swap) var(--motion-ease-standard);
 }
 
 html:root [data-composer-perm-mode]:active,
@@ -786,9 +923,9 @@ html:root [data-v9-sf-btn] {
   color: var(--v9-fg-2);
   background: transparent;
   transition:
-    background 160ms ease,
-    color 160ms ease,
-    transform 180ms var(--v9-spring);
+    background var(--motion-swap) var(--motion-ease-standard),
+    color var(--motion-swap) var(--motion-ease-standard),
+    transform var(--motion-exit) var(--v9-spring);
 }
 
 html:root [data-v9-sf-btn]:hover:not(:disabled) {
@@ -919,8 +1056,8 @@ html:root:is([data-theme-id="apple"], [data-theme-id="stardust"])
   box-shadow: 0 2px 10px
     color-mix(in srgb, var(--composer-send-accent, var(--v9-ac)) 24%, transparent);
   transition:
-    transform 180ms var(--v9-spring),
-    filter 160ms ease;
+    transform var(--motion-exit) var(--v9-spring),
+    filter var(--motion-swap) var(--motion-ease-standard);
 }
 
 html:root:is([data-theme-id="apple"], [data-theme-id="stardust"])
@@ -933,6 +1070,81 @@ html:root:is([data-theme-id="apple"], [data-theme-id="stardust"])
   [data-chat-composer-form]
   button[type="submit"]:active:not(:disabled) {
   transform: scale(0.93);
+}
+
+/* Question mode: 上一题 / 跳过 / 下一题 (提交 on the last one) are full text pills, 32 tall with 14
+   each side; the send-circle rules above must not squeeze 下一题 into a dot. 下一题 is the send
+   action, so it keeps the send colour; the others are a grey fill. */
+html:root [data-chat-composer-form] button[data-composer-question-action],
+html:root:is([data-theme-id="apple"], [data-theme-id="stardust"])
+  [data-chat-composer-form]
+  button[data-composer-question-action][type] {
+  width: auto;
+  min-width: max-content;
+  height: 32px;
+  padding: 0 14px;
+  border-radius: 999px;
+  flex: none;
+  white-space: nowrap;
+  font-size: 13px;
+  font-weight: 600;
+}
+html:root [data-chat-composer-form] button[data-composer-question-action]:not([type="submit"]),
+html:root:is([data-theme-id="apple"], [data-theme-id="stardust"])
+  [data-chat-composer-form]
+  button[data-composer-question-action]:not([type="submit"])[type] {
+  background: rgb(120 120 128 / 0.12);
+  color: var(--foreground);
+  box-shadow: none;
+}
+html:root
+  [data-chat-composer-form]
+  button[data-composer-question-action]:not([type="submit"]):hover:not(:disabled) {
+  background: rgb(120 120 128 / 0.18);
+}
+
+/* The pills never fade: 下一题 reads as the send action even before an option is picked. */
+html:root [data-chat-composer-form] button[data-composer-question-action]:disabled {
+  opacity: 1;
+}
+
+/* The question card over the composer, on the 14px chat scale: a 12px grey header, the question
+   at 15px semibold, 14px option titles with 12.5px grey descriptions, 11px number badges, and
+   compact rows so the card stays short. */
+html:root [data-pending-user-input-toggle] {
+  padding-block: 4px;
+}
+html:root [data-question-header] {
+  font-size: 12px;
+  line-height: 1.4;
+  color: var(--muted-foreground);
+}
+html:root [data-question-text],
+html:root [data-question-text] :is(p, li, h1, h2, h3, h4, h5, h6, span, strong) {
+  font-size: 16px;
+  font-weight: 600;
+  line-height: 1.5;
+}
+html:root [data-question-text] :is(p, h1, h2, h3, h4, h5, h6) {
+  margin-block: 0;
+}
+html:root [data-question-text] + div {
+  margin-top: 4px;
+}
+html:root [data-question-text] + div button {
+  padding-block: 4px;
+}
+html:root [data-question-option-title] {
+  font-size: 14px;
+  line-height: 20px;
+}
+html:root [data-question-option-description] {
+  font-size: 12.5px;
+  line-height: 1.4;
+  color: var(--muted-foreground);
+}
+html:root [data-question-option-number] kbd {
+  font-size: 11px;
 }
 
 /* V9 Context Ring Capsule (.ctx-pill / .ctx-ring / .ctx-pill.compact-ring) */
@@ -955,7 +1167,11 @@ html:root:is([data-theme-id="apple"], [data-theme-id="stardust"]) [data-context-
   white-space: nowrap;
   flex-shrink: 0;
   cursor: pointer;
-  transition: all 280ms var(--v9-spring);
+  transition:
+    background-color var(--motion-hover) var(--motion-ease-standard),
+    color var(--motion-hover) var(--motion-ease-standard),
+    transform var(--motion-press) var(--motion-ease-standard),
+    box-shadow var(--motion-hover) var(--motion-ease-standard);
 }
 
 html:root [data-context-handoff]:hover,
@@ -1129,9 +1345,9 @@ html:root:is([data-theme-id="apple"], [data-theme-id="stardust"])
   opacity: 0;
   pointer-events: none;
   transition:
-    transform 280ms var(--v9-spring),
-    width 280ms var(--v9-spring),
-    opacity 180ms ease;
+    transform var(--motion-expand) var(--v9-spring),
+    width var(--motion-expand) var(--v9-spring),
+    opacity var(--motion-exit) var(--motion-ease-standard);
 }
 
 [data-v9-stats-trig] {
@@ -1151,7 +1367,7 @@ html:root:is([data-theme-id="apple"], [data-theme-id="stardust"])
   background: transparent;
   border: 0;
   cursor: pointer;
-  transition: color 160ms ease;
+  transition: color var(--motion-swap) var(--motion-ease-standard);
 }
 
 [data-v9-stats-trig]:hover,
@@ -1212,8 +1428,8 @@ html:root:is([data-theme-id="apple"], [data-theme-id="stardust"])
   opacity: 1;
   transform: scale(1) translateY(0);
   transition:
-    transform 220ms var(--v9-spring),
-    opacity 160ms ease;
+    transform var(--motion-enter) var(--v9-spring),
+    opacity var(--motion-swap) var(--motion-ease-standard);
 }
 
 html:root [data-slot="popover-popup"][data-session-stats-popup][data-starting-style],
@@ -1229,8 +1445,8 @@ html:root:is([data-theme-id="apple"], [data-theme-id="stardust"])
   opacity: 0;
   transform: scale(0.94) translateY(6px);
   transition:
-    transform 140ms var(--v9-ease-exit),
-    opacity 120ms ease;
+    transform var(--motion-swap) var(--v9-ease-exit),
+    opacity var(--motion-hover) var(--motion-ease-standard);
 }
 
 html:root [data-slot="popover-popup"][data-session-stats-popup] > [data-slot="popover-viewport"] {
@@ -1357,8 +1573,8 @@ html:root [data-slot="popover-popup"][data-session-stats-popup] > [data-slot="po
   background: var(--v9-surface, #fff);
   box-shadow: 0 0 0 0.5px var(--v9-line, rgba(0, 0, 0, 0.085));
   transition:
-    background 160ms ease,
-    transform 180ms var(--v9-spring, cubic-bezier(0.3, 0.7, 0.2, 1));
+    background var(--motion-swap) var(--motion-ease-standard),
+    transform var(--motion-exit) var(--motion-ease-standard);
 }
 [data-v10-home-chips] [data-draft-workspace-notice] button:hover,
 [data-v10-home-chips] [data-draft-workspace-notice] button[data-popup-open] {
@@ -1374,4 +1590,105 @@ html.dark [data-v10-home-chips] [data-draft-workspace-notice] button,
 .dark [data-v10-home-chips] [data-draft-workspace-notice] button {
   background: var(--v9-surface, #18181b);
   box-shadow: 0 0 0 0.5px rgba(255, 255, 255, 0.11);
+}
+
+/* Keep account panning native, including on a Mac trackpad. */
+html:root [data-v9-mp-strip] [data-v9-mp-tabs] {
+  position: relative;
+  overscroll-behavior-x: contain;
+}
+html:root [data-v9-mp-strip] [data-v9-mp-tab] {
+  flex: none;
+}
+@media (prefers-reduced-motion: reduce) {
+  html:root [data-v9-mp-strip] [data-v9-mp-tabs] {
+    scroll-behavior: auto;
+  }
+  [data-picker-footer] [data-v9-seg-pill] {
+    transition: none;
+  }
+}
+
+[data-picker-speed-access]:not(:empty) {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 9px 1px 2px;
+  padding-top: 9px;
+  border-top: 0.5px solid var(--v9-hair);
+}
+[data-picker-speed-access] [data-v9-perm-row] {
+  margin: 0;
+  padding: 0;
+  border: none;
+  flex: 1.28 1 auto;
+  font-weight: 600;
+  font-size: 12px;
+}
+[data-picker-speed-access] [data-picker-speed] {
+  flex: 1 1 auto;
+  border-radius: 10px;
+  background: var(--v9-fill);
+}
+[data-picker-speed-access]:not(:has([data-picker-speed])) [data-permission-short],
+[data-picker-speed-access] [data-picker-speed] ~ [data-v9-perm-row] [data-v9-perm-label],
+[data-picker-speed-access] [data-picker-speed] ~ [data-v9-perm-row] [data-permission-detail] {
+  display: none;
+}
+[data-picker-speed-access]
+  [data-picker-speed]
+  ~ [data-v9-perm-row]
+  [data-composer-permissions-segment] {
+  width: 100%;
+}
+[data-picker-speed-access]
+  :is([data-picker-speed], [data-composer-permissions-segment])
+  [role="radio"] {
+  flex: 1 1 auto;
+  border-radius: 7.5px;
+  font-size: 12px;
+  line-height: 1.25;
+  height: 25px;
+  padding: 3px 6px;
+  gap: 2px;
+  font-weight: 500;
+  white-space: nowrap;
+  transition:
+    color 160ms,
+    background-color 160ms;
+}
+/* The two groups share a baseline in the normal three-permission picker. */
+[data-picker-speed-access][data-compact]:has([data-picker-speed]):not(:has(button:nth-of-type(4))) {
+  flex-wrap: nowrap;
+}
+[data-picker-speed-access][data-compact] [role="radio"] {
+  min-width: 38px;
+}
+[data-picker-speed-access] [data-speed-fast][aria-checked="true"] {
+  color: light-dark(#a95800, #ffb451);
+}
+[data-picker-fast-cost] {
+  display: none;
+  align-items: center;
+  gap: 4px;
+  padding: 5px 3px 0;
+  font-size: 11.5px;
+  color: light-dark(#a95800, #ffb451);
+}
+[data-picker-footer]:has([data-speed-fast][aria-checked="true"]) [data-picker-fast-cost] {
+  display: flex;
+}
+[data-picker-footer] > [data-v9-segments] {
+  margin-top: 6px;
+  width: fit-content;
+}
+
+/* 「推理」「权限」 start on the same line as the group label above them. */
+html:root [data-v9-model-picker-popup] .gx-ico {
+  margin-left: 4px;
+}
+html:root [data-v9-model-picker-popup] [data-v9-perm-label] {
+  margin-left: 7px;
 }

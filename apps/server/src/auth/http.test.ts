@@ -68,7 +68,7 @@ const layerRoutes = HttpApiBuilder.layer(AuthTestApi).pipe(
 
 const encodeJson = Schema.encodeSync(Schema.fromJsonString(Schema.Unknown));
 const postJson = (path: string, body: unknown, headers?: Readonly<Record<string, string>>) =>
-  new Request(`http://127.0.0.1${path}`, {
+  new Request(new URL(path, "http://127.0.0.1"), {
     method: "POST",
     headers: { "content-type": "application/json", ...headers },
     body: encodeJson(body),
@@ -157,13 +157,33 @@ it.effect("sets the selected browser session cookies through the HTTP route", ()
           );
           expect(pairingResponse.status).toBe(200);
           const pairing = (await pairingResponse.json()) as { credential: string };
-          const restrictedResponse = await environmentA.handler(
-            postJson("/api/auth/browser-session", { credential: pairing.credential }),
-            requestContext,
-          );
+          const lan = "http://192.168.1.50:3773";
+          const redeem = () =>
+            postJson(
+              lan + "/api/auth/browser-session",
+              { credential: pairing.credential },
+              { origin: lan },
+            );
+          const restrictedResponse = await environmentA.handler(redeem(), requestContext);
           expect(restrictedResponse.status).toBe(200);
           const restrictedCookies = restrictedResponse.headers.getSetCookie();
           expect(restrictedCookies).toHaveLength(1);
+          const sessionCookie = restrictedCookies[0]!;
+          expect(sessionCookie).toMatch(/;\s*HttpOnly/i);
+          expect(sessionCookie).toMatch(/;\s*SameSite=Lax/i);
+          expect(sessionCookie).not.toMatch(/;\s*Secure/i);
+          const session = await environmentA.handler(
+            new Request(lan + "/api/auth/session", {
+              headers: { cookie: sessionCookie.split(";")[0]! },
+            }),
+            requestContext,
+          );
+          expect(await session.json()).toMatchObject({ authenticated: true });
+          expect((await environmentA.handler(redeem(), requestContext)).status).toBe(401);
+          for (const path of ["/api/auth/pairing-token", "/api/auth/websocket-ticket"]) {
+            const anonymous = await environmentA.handler(postJson(lan + path, {}), requestContext);
+            expect(anonymous.status).toBe(401);
+          }
           expect(restrictedCookies[0]).toMatch(/^t3_session_/);
           expect(restrictedCookies[0]).not.toContain("t3_dev_session_");
         }),

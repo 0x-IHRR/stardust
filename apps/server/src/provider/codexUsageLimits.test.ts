@@ -374,3 +374,31 @@ describe("codexTimeZone", () => {
     expect(DateTime.zoneToString(codexTimeZone({}))).toBe(local);
   });
 });
+
+it("retains separate available card identities and excludes redeemed or incomplete cards", () => {
+  const limits = codexRateLimitsToLimits({
+    checkedAt,
+    snapshot: {
+      primary: { usedPercent: 35, windowDurationMins: 300 },
+      secondary: { usedPercent: 42, windowDurationMins: 10_080 },
+    },
+    resetCredits: {
+      availableCount: 3,
+      credits: [
+        {
+          id: "later",
+          status: "available",
+          resetType: "codexRateLimits",
+          expiresAt: 1_800_000_000,
+        },
+        { id: "earlier", status: "available", resetType: "unknown", expiresAt: 1_700_000_000 },
+        { id: "consumed", status: "redeemed", expiresAt: 1_600_000_000 },
+        { status: "available", expiresAt: 1_900_000_000 },
+      ],
+    },
+  });
+  expect(limits.resetCredits?.reminderCards).toEqual([
+    { id: "later", expiresAt: "2027-01-15T08:00:00.000Z", windowIds: ["primary", "secondary"] },
+    { id: "earlier", expiresAt: "2023-11-14T22:13:20.000Z", windowIds: [] },
+  ]);
+});

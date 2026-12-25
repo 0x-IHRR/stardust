@@ -4,10 +4,21 @@ import { useGT } from "gt-react";
 
 import { ComposerHandleContext } from "../../composerHandleContext";
 import type { SideChatParentPanel } from "../../lib/sideChatPane";
-import { useQuietThreadShell } from "../../state/entities";
-import { useEnvironmentShellHasSnapshot } from "../../state/shell";
+import { threadKey } from "@t3tools/client-runtime/state/entities";
+import {
+  useAnyEnvironmentHiding,
+  useHiddenThreadKeys,
+  useQuietThreadShell,
+} from "../../state/entities";
+import { useEnvironmentShellStatus } from "../../state/shell";
+import { useEnvironmentThread } from "../../state/threads";
 import { linkedThreadRouteParams, linkedThreadSurface } from "../../linkedThreadSurface";
-import { buildThreadRouteParams } from "../../threadRoutes";
+import {
+  buildThreadRouteParams,
+  isThreadRouteSnapshotAuthoritative,
+  resolveThreadRouteRenderState,
+} from "../../threadRoutes";
+import { useOpenThreadFamily } from "../ThreadRouteView";
 import ChatView from "../ChatView";
 import { BackgroundThreadContext } from "../chat/backgroundThread";
 import { LinkedThread } from "../chat/LinkedThreadPane";
@@ -60,24 +71,56 @@ export default function WorkflowThreadPane({
     });
     return <LinkedThread key={surface.id} panelRef={null} surface={surface} visible />;
   }
-  return <ConnectedWorkflowThreadPane threadRef={threadRef} />;
+  return <ConnectedThreadPane threadRef={threadRef} />;
 }
 
-function ConnectedWorkflowThreadPane({ threadRef }: { readonly threadRef: ScopedThreadRef }) {
+export function ConnectedThreadPane({
+  threadRef,
+  deskTask = false,
+  taskComposer,
+  autoFocusComposer = false,
+}: {
+  readonly threadRef: ScopedThreadRef;
+  readonly deskTask?: boolean;
+  readonly taskComposer?: SideChatParentPanel["taskComposer"];
+  readonly autoFocusComposer?: boolean;
+}) {
   const gt = useGT();
   const openThreadPage = useOpenThreadPage();
   const shell = useQuietThreadShell(threadRef);
-  const snapshotLoaded = useEnvironmentShellHasSnapshot(threadRef.environmentId);
+  const hiding = useAnyEnvironmentHiding();
+  const hidden = useHiddenThreadKeys().has(threadKey(threadRef));
+  const snapshotLoaded = isThreadRouteSnapshotAuthoritative(
+    useEnvironmentShellStatus(threadRef.environmentId),
+  );
+  // A newly assigned task may arrive before its shell row. Let the execution
+  // thread itself resolve existence, as the full conversation does.
+  const detail = useEnvironmentThread(
+    shell === null ? threadRef.environmentId : null,
+    shell === null ? threadRef.threadId : null,
+  );
+  const state = resolveThreadRouteRenderState({
+    bootstrapComplete: snapshotLoaded,
+    serverThreadExists: shell !== null,
+    serverThreadDeleted: shell?.deletedAt != null,
+    unlistedThreadDetail: detail,
+    draftThreadExists: false,
+  });
+  useOpenThreadFamily(threadRef, snapshotLoaded && shell === null);
   const openFull = () => openThreadPage(threadRef);
   // The diff panel and the terminal drawer belong to the full thread view, so both lead there.
   const panel: SideChatParentPanel = {
+    deskTask,
+    taskComposer,
     hostRef: threadRef,
     openToolDiff: openFull,
     runShellCommand: openFull,
   };
-  return shell === null ? (
+  return hidden || state !== "ready" || (hiding && shell === null) ? (
     <p className="p-3 text-xs text-muted-foreground" role="status">
-      {snapshotLoaded ? gt("This thread is no longer there.") : gt("Loading the thread…")}
+      {hidden || state === "missing"
+        ? gt("This thread is no longer there.")
+        : gt("Loading the thread…")}
     </p>
   ) : (
     // The attribute is how the embedded chat knows the keyboard is meant for it.
@@ -89,6 +132,7 @@ function ConnectedWorkflowThreadPane({ threadRef }: { readonly threadRef: Scoped
             threadId={threadRef.threadId}
             routeKind="server"
             embedded={panel}
+            autoFocusComposer={autoFocusComposer}
           />
         </ComposerHandleContext>
       </BackgroundThreadContext>

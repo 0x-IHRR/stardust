@@ -1,4 +1,4 @@
-import { MessagesSquareIcon } from "lucide-react";
+import { MessagesSquareIcon } from "~/components/stardust-icons";
 import { createPortal } from "react-dom";
 
 import { useThreadContextDragGhost } from "./threadContextDrag";

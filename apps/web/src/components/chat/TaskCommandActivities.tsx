@@ -8,7 +8,7 @@ import {
   ImageIcon,
   GitForkIcon,
   ChevronDownIcon,
-} from "lucide-react";
+} from "~/components/stardust-icons";
 import { Tooltip, TooltipTrigger, TooltipPopup } from "../ui/tooltip";
 import type { TrailActivity } from "./taskTrailModel";
 import { middleTruncateFilename, visibleActivities } from "./commandPresentation";

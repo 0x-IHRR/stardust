@@ -5,7 +5,7 @@ import {
   SquareMenuIcon,
   Maximize2Icon,
   Minimize2Icon,
-} from "lucide-react";
+} from "~/components/stardust-icons";
 import { useGT } from "gt-react";
 import { memo, type ReactNode, useLayoutEffect, useRef } from "react";
 
@@ -16,9 +16,6 @@ import { PopoverCreateHandle, PopoverTrigger } from "../ui/popover";
 import { useMobileSidebarSheetMounted } from "../ui/sidebar";
 import { Toggle } from "../ui/toggle";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
-
-/** Matches the right inset of `ThreadPanelHeaderControl`. */
-const THREAD_PANEL_HEADER_INSET_PX = 12;
 
 export interface PanelLayoutControlsProps {
   showThreadPanelControl?: boolean;
@@ -204,6 +201,7 @@ export const RightPanelMaximizeControl = memo(function RightPanelMaximizeControl
         <Toggle
           className="shrink-0 [-webkit-app-region:no-drag]"
           pressed={maximized}
+          data-right-panel-maximize=""
           onPressedChange={onToggle}
           aria-label={label}
           variant="ghost"
@@ -243,42 +241,29 @@ export function WorkspaceTitlebarControls(props: {
   readonly onToggleMaximized: () => void;
   readonly children: ReactNode;
 }) {
-  const { rightPanelOpen, maximized } = props;
   const controlsRef = useRef<HTMLDivElement | null>(null);
-  const previous = useRef({ rightPanelOpen, maximized });
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- starts the toggle's slide before the commit that swapped it in paints; the animation is cancelled on change or unmount.
-  useLayoutEffect(() => {
-    const { rightPanelOpen: wasOpen, maximized: wasMaximized } = previous.current;
-    previous.current = { rightPanelOpen, maximized };
-    if (!wasOpen || rightPanelOpen || wasMaximized) return;
-    const toggle = controlsRef.current?.querySelector("[data-thread-panel-toggle]");
-    const panel = toggle?.ownerDocument.querySelector("[data-preview-panel-mode='inline']");
-    const timing = panel?.getAnimations()[0]?.effect?.getTiming();
-    if (!toggle || !panel || !timing) return;
-    // The header's toggle was just removed, so slide this one in from where it sat.
-    const headerRight = panel.getBoundingClientRect().left - THREAD_PANEL_HEADER_INSET_PX;
-    const offset = headerRight - toggle.getBoundingClientRect().right;
-    const animation = toggle.animate(
-      [{ transform: `translateX(${offset}px)` }, { transform: "none" }],
-      { ...timing, easing: getComputedStyle(panel).transitionTimingFunction },
-    );
-    return () => animation.cancel();
-  }, [rightPanelOpen, maximized]);
-
   // Headers reserve this width (and keep it out of the drag region) under the fixed controls,
   // which grow when the maximize toggle appears.
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- mirrors the mounted controls' DOM width into a root CSS variable and clears it on unmount.
   useLayoutEffect(() => {
     const element = controlsRef.current;
-    if (!element) return;
-    const style = element.ownerDocument.documentElement.style;
+    const root = element?.ownerDocument.documentElement;
+    if (
+      !element ||
+      !root ||
+      (!root.classList.contains("wco") && !element.closest("[data-desk-window]"))
+    )
+      return;
+    const style = root.style;
     const property = "--workspace-titlebar-controls-width";
     let written: string | null = null;
     const update = () => {
       const width = Math.ceil(element.getBoundingClientRect().width);
       // Hidden (mobile sheet) controls measure 0; keep the last real width.
       if (width === 0) return;
-      written = `${width}px`;
+      const next = `${width}px`;
+      if (written === next && style.getPropertyValue(property) === next) return;
+      written = next;
       style.setProperty(property, written);
     };
     update();
@@ -310,7 +295,7 @@ export function WorkspaceTitlebarControls(props: {
             "flex shrink-0",
             props.rightPanelOpen &&
               props.animationsActive &&
-              "motion-safe:transition-opacity motion-safe:duration-(--panel-animation-duration) motion-safe:ease-out",
+              "motion-safe:transition-opacity motion-safe:duration-(--panel-animation-duration) motion-safe:ease-standard",
             props.rightPanelOpen
               ? "pointer-events-auto opacity-100"
               : "pointer-events-none absolute right-full mr-1 opacity-0",

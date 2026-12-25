@@ -1,13 +1,20 @@
+import { NEW_RESULT_REASON } from "../workbenchInbox";
+import { judgmentLabel } from "./workdesk/workdeskLogic";
 import { inboxLabel } from "~/i18n/inboxLabel";
 import { uiText } from "../i18n";
+import { useWorkbenchMode } from "../workbenchMode";
+import { useDeskInbox, useOpenInboxEntry } from "./workdesk/useWorkdesk";
+import { useWorkdeskStore } from "./workdesk/workdeskStore";
+import type { InboxThreadRequest } from "../taskBoard";
 import { useState } from "react";
 import { useNowMinute } from "../hooks/useNowMinute";
 import { useNavigate } from "@tanstack/react-router";
 import type { EnvironmentId, ScopedThreadRef } from "@t3tools/contracts";
 import { scopeThreadRef, scopedThreadKey } from "@t3tools/client-runtime/environment";
-import { Check, ChevronLeft, ChevronRight, ExternalLink, FileText, Maximize2 } from "lucide-react";
+import { Check, ChevronLeft, ChevronRight, ExternalLink, FileText, Maximize2 } from "~/components/stardust-icons";
 import { focusTaskBoardItem, mutateTaskBoard, useTaskBoard } from "../taskBoard";
 import {
+  boardDisposition,
   boardCurrentStep,
   boardEvidenceTarget,
   boardTaskKind,
@@ -128,8 +135,34 @@ function EvidencePreview({
 }
 
 export function TaskInbox({ threadRef }: { threadRef: ScopedThreadRef }) {
-  const { data, focus, threadRequests } = useTaskBoard();
-  const [tab, setTab] = useState<"reply" | "later">("reply");
+  const modern = useWorkbenchMode(state => state.mode === "orca");
+  const requests = useTaskBoard(state => state.threadRequests);
+  return modern ? <DeskRequests threadRef={threadRef} /> :
+    <InboxList threadRef={threadRef} threadRequests={requests} />;
+}
+
+type Request = Pick<InboxThreadRequest, "key" | "title" | "reason" | "place" | "dismiss" | "dismissLabel"> &
+  ({ref: ScopedThreadRef} | {open: () => void});
+function DeskRequests({threadRef}: {threadRef: ScopedThreadRef}) {
+  const inbox = useDeskInbox();
+  const open = useOpenInboxEntry();
+  const requests = [...inbox.actions, ...inbox.later, ...inbox.results]
+    .filter(e => !e.boardFolder).map(e => ({
+      key: e.id, title:e.title,
+      place: e.row?.thread.title === e.title ? "" : e.row?.thread.title ?? "",
+      reason: e.id.startsWith("result:") ? NEW_RESULT_REASON : judgmentLabel(e.tag),
+      deferred: inbox.later.includes(e),
+      open: () => {
+        if (inbox.later.includes(e)) useWorkdeskStore.getState().restoreJudgment(e.id);
+        open(e);
+      }, dismiss:null, dismissLabel:null,
+    }));
+  return <InboxList threadRef={threadRef} threadRequests={requests} modern />;
+}
+
+function InboxList({threadRef, threadRequests, modern}: {threadRef: ScopedThreadRef; threadRequests: readonly (Request & {deferred?: boolean})[]; modern?: boolean}) {
+  const { data, focus, error: offline } = useTaskBoard();
+  const [tab, setTab] = useState<"reply" | "later" | "results">("reply");
   const [writing, setWriting] = useState(false);
   const [text, setText] = useState("");
   const [pending, setPending] = useState(false);
@@ -141,9 +174,9 @@ export function TaskInbox({ threadRef }: { threadRef: ScopedThreadRef }) {
   const startTurn = useAtomCommand(threadEnvironment.startTurn, { reportFailure: false });
   const nowMinute = useNowMinute();
   const now = Date.parse(`${nowMinute}Z`);
-  const tasks = sortBoardTasks(data?.tasks ?? []).filter(inboxNeedsUser);
-  const replyTasks = tasks.filter((task) => !task.snoozed);
-  const laterTasks = tasks.filter((task) => task.snoozed);
+  const tasks = sortBoardTasks(offline ? [] : data?.tasks ?? []).filter(inboxNeedsUser);
+  const replyTasks = tasks.filter((task) => boardDisposition(task,now)==="action");
+  const laterTasks = tasks.filter((task) => boardDisposition(task,now)!=="action");
   const selected = focus ? (tasks.find((task) => task.folder === focus.folder) ?? null) : null;
   const routeThreadKey = scopedThreadKey(threadRef);
 
@@ -520,17 +553,20 @@ export function TaskInbox({ threadRef }: { threadRef: ScopedThreadRef }) {
     );
   }
 
-  const list = tab === "reply" ? replyTasks : laterTasks;
-  const requests = tab === "reply" ? threadRequests : [];
-  const replyCount =
-    replyTasks.length + threadRequests.filter((request) => request.reason !== "有新结果").length;
+  const list = tab === "reply" ? replyTasks : tab === "later" ? laterTasks : [];
+  const replies = threadRequests.filter(request => !request.deferred && request.reason !== NEW_RESULT_REASON);
+  const deferred = threadRequests.filter(request => request.deferred);
+  const results = threadRequests.filter(request => request.reason === NEW_RESULT_REASON);
+  const requests = tab === "reply" ? replies : tab === "later" ? deferred : results;
+  const replyCount = replyTasks.length + replies.length;
   return (
     <div className="pb-3">
       <div className="flex items-center gap-4 border-b px-3.5 pt-2 text-xs">
         {(
           [
-            ["reply", uiText("Awaiting reply ({replyCount})", { replyCount })],
-            ["later", uiText("Later ({count})", { count: laterTasks.length })],
+            ["reply", modern ? uiText("My action items") + " " + replyCount : uiText("Awaiting reply ({replyCount})", { replyCount })],
+            ["later", uiText("Later ({count})", { count: laterTasks.length + deferred.length })],
+            ...(results.length || tab === "results" ? [["results", uiText("New results") + " " + results.length] as const] : []),
           ] as const
         ).map(([id, label]) => (
           <button
@@ -550,10 +586,10 @@ export function TaskInbox({ threadRef }: { threadRef: ScopedThreadRef }) {
             <Check className="size-5" />
           </div>
           <p className="text-sm font-medium text-foreground">
-            {tab === "reply" ? uiText("You’re all caught up") : uiText("Nothing deferred")}
+            {tab !== "later" ? uiText("You’re all caught up") : uiText("Nothing deferred")}
           </p>
           <p className="mt-1">
-            {tab === "reply"
+            {tab !== "later"
               ? uiText("New items that need your attention will appear here.")
               : uiText("Items you defer with Remind me later appear here.")}
           </p>
@@ -593,7 +629,7 @@ export function TaskInbox({ threadRef }: { threadRef: ScopedThreadRef }) {
           <li key={request.key} className="flex items-start gap-1 border-b last:border-b-0">
             <button
               type="button"
-              onClick={() => goTo(request.ref)}
+              onClick={() => "open" in request ? request.open() : goTo(request.ref)}
               className="min-w-0 flex-1 px-3.5 py-3 text-left outline-none hover:bg-accent focus-visible:bg-accent"
             >
               <span className="block break-words text-sm leading-snug font-medium">

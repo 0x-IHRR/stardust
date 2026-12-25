@@ -2115,6 +2115,10 @@ export function createServerEnvironmentAtoms<R, E>(
       tag: WS_METHODS.serverSuggestSidebarCategories,
       concurrency: { mode: "singleFlight", key: ({ environmentId }) => environmentId },
     }),
+    classifyTurnIntent: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:server:classify-turn-intent",
+      tag: WS_METHODS.serverClassifyTurnIntent,
+    }),
     listTextGeneratorModels: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:server:list-text-generator-models",
       tag: WS_METHODS.serverListTextGeneratorModels,

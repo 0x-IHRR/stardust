@@ -10,8 +10,8 @@ import {
 import { AuthOrchestrationOperateScope, type ScopedThreadRef } from "@t3tools/contracts";
 import { threadContextRecord } from "@t3tools/shared/composerContextReferences";
 import { useUiText } from "~/i18n/useUiText";
-import { Trash2Icon, XIcon } from "lucide-react";
-import { useEffect, useState } from "react";
+import { Trash2Icon, XIcon } from "~/components/stardust-icons";
+import { useContext, useEffect, useState } from "react";
 
 import { useComposerDraftStore } from "../../composerDraftStore";
 import { ComposerHandleContext } from "../../composerHandleContext";
@@ -37,23 +37,40 @@ import { useOpenThreadFamily } from "../ThreadRouteView";
 import { useAtomCommand } from "../../state/use-atom-command";
 import ChatView from "../ChatView";
 import { Button } from "../ui/button";
+import { InlinePanelOpeningContext } from "../preview/PreviewPanelShell";
 import { toastManager } from "../ui/toast";
 import { BackgroundThreadContext } from "./backgroundThread";
 import { closeThreadFindIn } from "./threadFindStore";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
+import { uiText } from "../../i18n";
 
 /**
  * A side chat or a subagent as a tab: the thread's own chat, which decides its bottom, the
  * composer or the read-only bar, as it does on the main screen. The tab names it and closes it,
  * so only a side chat, which has actions of its own, gets a header.
  */
-export default function SideThreadPane(props: {
+interface SideThreadPaneProps {
   /** The thread whose panel shows the tab. */
   readonly parentRef: ScopedThreadRef;
   readonly surface: ThreadSurface;
   readonly parentPanel: SideChatParentPanel;
   readonly onClose: () => void;
-}) {
+}
+
+export default function SideThreadPane(props: SideThreadPaneProps) {
+  const opening = useContext(InlinePanelOpeningContext);
+  return (
+    <div
+      data-side-chat-pane={props.surface.threadId}
+      data-testid="side-thread-pane"
+      className="flex h-full min-h-0 flex-col"
+    >
+      {opening ? null : <SideThreadBody {...props} />}
+    </div>
+  );
+}
+
+function SideThreadBody(props: SideThreadPaneProps) {
   const { parentRef, surface } = props;
   const { threadId } = surface;
   const text = useUiText();
@@ -118,7 +135,7 @@ export default function SideThreadPane(props: {
             text('Delete side chat "{title}"?', { title: stardustDisplayText(shell.title) }),
             text("This permanently clears its conversation history."),
           ].join("\n"),
-          { variant: "destructive" },
+          { variant: "destructive", confirmLabel: uiText("Delete side chat") },
         ),
       );
       if (confirmed._tag === "Failure" || !confirmed.value) return;
@@ -153,11 +170,7 @@ export default function SideThreadPane(props: {
           : stardustDisplayText(formatSubagentDisplayTitle(thread.title));
 
   return (
-    <div
-      data-side-chat-pane={threadId}
-      data-testid="side-thread-pane"
-      className="flex h-full min-h-0 flex-col"
-    >
+    <>
       {isSideChat ? (
         <div className="flex h-9 shrink-0 items-center gap-1 border-b border-border pr-1 pl-3">
           <h2 className="min-w-0 flex-1 truncate text-xs font-medium">{title}</h2>
@@ -216,6 +229,6 @@ export default function SideThreadPane(props: {
           </ComposerHandleContext>
         </BackgroundThreadContext>
       )}
-    </div>
+    </>
   );
 }

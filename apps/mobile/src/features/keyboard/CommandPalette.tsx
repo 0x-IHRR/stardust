@@ -1,3 +1,5 @@
+import { threadRuntimeCanArchive } from "@t3tools/client-runtime/state/models";
+import { useCanMoveThreadWorkspace } from "../threads/useThreadWorkspace";
 import { LegendList, type LegendListRef } from "@legendapp/list/react-native";
 import { useAtomValue } from "@effect/atom-react";
 import { uuidv4 } from "../../lib/uuid";
@@ -291,6 +293,7 @@ export function CommandPalette(props: {
     useAtomValue(serverEnvironment.prepareTriage.permissionAtom(triageEnvironmentId)) &&
     triageEnvironmentId !== null &&
     serverConfigs.get(triageEnvironmentId)?.environment.capabilities.triage === true;
+  const canMoveWorkspace = useCanMoveThreadWorkspace(activeThreadRef?.environmentId ?? null);
   const canShareWithGuest = useCanShareWithGuest(activeThreadRef?.environmentId ?? null);
   const contentMatchByKey = new Map(
     search.matches
@@ -423,6 +426,22 @@ export function CommandPalette(props: {
         });
       }
     }
+    if (
+      activeThreadRef &&
+      activeThread &&
+      canMoveWorkspace &&
+      activeThread.archivedAt === null &&
+      activeThread.lineage.relationshipToParent !== "subagent" &&
+      threadRuntimeCanArchive(activeThread.runtime)
+    ) {
+      actions.push({
+        key: "moveWorkspace",
+        kind: "action",
+        title: gt("Move to project…"),
+        searchTerms: ["move", "project", "workspace", "folder"],
+        run: () => navigation.navigate("ThreadWorkspace", { ...activeThreadRef, mode: "project" }),
+      });
+    }
     const openProjects = projects.filter((project) => project.archivedAt == null);
     const projectItems: CommandPaletteItem[] = [
       ...openProjects.filter((project) => project.pinnedAt != null),
@@ -500,6 +519,7 @@ export function CommandPalette(props: {
     environments.length,
     canTriage,
     canShareWithGuest,
+    canMoveWorkspace,
     navigation,
     projects,
     runCommand,

@@ -1,7 +1,7 @@
 import { useUiText } from "~/i18n/useUiText";
 import { useAtomValue } from "@effect/atom-react";
 import { AuthSettingsWriteScope, type EnvironmentId, sessionGrantsScope } from "@t3tools/contracts";
-import { ChevronDownIcon, PlusIcon, RotateCcwIcon, XIcon } from "lucide-react";
+import { ChevronDownIcon, PlusIcon, RotateCcwIcon, XIcon } from "~/components/stardust-icons";
 import { AsyncResult, Atom } from "effect/reactivity";
 import { useRef, useState } from "react";
 

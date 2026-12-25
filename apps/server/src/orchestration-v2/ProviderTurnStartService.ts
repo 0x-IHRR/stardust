@@ -1,4 +1,8 @@
+import { enabled as chiefFlags, store as chiefStore, recallBrief } from "./AssistantCheckpoint.ts";
+import { chiefTurn, ChiefRouting } from "./chiefRouting.ts";
+import { WORKSPACE_MISSING_ERROR_CODE } from "@t3tools/contracts";
 import { formatMemoryContext } from "../memory/memory.ts";
+
 import {
   classifyCodexManagedError,
   CODEX_SHARING_UNSUPPORTED,
@@ -362,6 +366,7 @@ export const layer: Layer.Layer<
     const eventSink = yield* EventSink.EventSinkV2;
     const contextHandoffService = yield* ContextHandoffService.ContextHandoffServiceV2;
     const idAllocator = yield* IdAllocator.IdAllocatorV2;
+    const chiefConfig = yield* ServerConfig.ServerConfig;
     const fileSystem = yield* FileSystem.FileSystem;
     const path = yield* Path.Path;
     const projects = yield* ProjectService.ProjectService;
@@ -744,6 +749,7 @@ export const layer: Layer.Layer<
           readonly title: string;
           readonly error: Error;
           readonly message?: string;
+          readonly code?: string;
         }) {
           yield* settleRunBeforeStart({
             run,
@@ -762,6 +768,7 @@ export const layer: Layer.Layer<
                 cause: failed.error,
                 message: failed.message ?? startFailureMessage(failed.error),
                 class: "provider_error",
+                code: failed.code,
               }),
             },
           });
@@ -1101,11 +1108,15 @@ export const layer: Layer.Layer<
           "cause" in failure &&
           isProviderAdapterOpenSessionError(failure.cause) &&
           failure.cause.requiresSignIn === true;
-        if (input.willRetry === true && !requiresSignIn) return yield* failure;
+        const workspaceMissing = failure._tag === "ProviderWorkspaceMissingError";
+        if (input.willRetry === true && !requiresSignIn && !workspaceMissing) return yield* failure;
         yield* settleStartFailure({
           signal: "provider-session-open-failure",
           title: "Provider session failed to open",
-          error: sessionResult.failure,
+          error: failure,
+          ...(workspaceMissing
+            ? { code: WORKSPACE_MISSING_ERROR_CODE, message: failure.message }
+            : {}),
         });
         return;
       }
@@ -1132,8 +1143,8 @@ export const layer: Layer.Layer<
               ?.pendingBackgroundTasks?.length ?? 0) > 0 ||
             (yield* (
               session.hasPendingBackgroundWorkForThread?.(thread, { includeSubagents: true }) ??
-                session.hasPendingBackgroundWork ??
-                Effect.succeed(false)
+              session.hasPendingBackgroundWork ??
+              Effect.succeed(false)
             ))
           );
         },
@@ -1147,10 +1158,12 @@ export const layer: Layer.Layer<
       if (
         cutTurn !== undefined &&
         session.nativeTurnKept !== undefined &&
-        !(yield* session
-          .nativeTurnKept({ providerThread, nativeTurnId: cutTurn.nativeTurnId })
-          // As when the turn ends: an unknown answer resends the request rather than losing it.
-          .pipe(Effect.orElseSucceed(() => false)))
+        !(yield* (
+          session
+            .nativeTurnKept({ providerThread, nativeTurnId: cutTurn.nativeTurnId })
+            // As when the turn ends: an unknown answer resends the request rather than losing it.
+            .pipe(Effect.orElseSucceed(() => false))
+        ))
       ) {
         // Settle it as a Stop would: mark the request dropped and take back its inline context, so
         // this turn resends both. Starting again reads the settled state.
@@ -1800,7 +1813,7 @@ export const layer: Layer.Layer<
             !(yield* pendingSharingWork(providerThread)) &&
             (yield* (
               session.prepareCodexSharingRetry?.({ providerThread, beforeTurnId }) ??
-                Effect.succeed(false)
+              Effect.succeed(false)
             ));
           if (!sharingCompatibility) sharingRecovery = { ...sharingRecovery, mode: "fresh" };
         }
@@ -2171,7 +2184,47 @@ export const layer: Layer.Layer<
         budget,
       } = handoffContext;
       const retryHandoff = resumedRetryHandoff ?? (yield* prepareRetryHandoff(handoffContext));
+      const chiefWake =
+        message.delegatedCompletion ||
+        run.restartContinuationOfRunId ||
+        manualResume ||
+        String(message.id).startsWith("async-answer:") ||
+        (message.createdBy === "user" && !message.context?.chiefConversation)
+          ? yield* projectionStore.getThreadRecords(input.threadId, ["messages"], {
+              messageRoles: ["user"],
+            })
+          : projection;
+      const settingsForContext = yield* serverSettings.getSettings;
+      const automatic = (yield* chiefFlags(settingsForContext.chiefAutoRotate)).rotate;
+      const previousIssue =
+        automatic &&
+        run.freshContext &&
+        message.context?.chiefConversation &&
+        !message.context.guest
+          ? yield* chiefStore(fileSystem, path, chiefConfig.stateDir).read(
+              projection.thread.projectId,
+              input.threadId,
+              message.id,
+            )
+          : "";
+      const chiefBrief =
+        (chiefTurn({ ...projection, messages: chiefWake.messages }, run) ||
+          ((manualResume || String(message.id).startsWith("async-answer:")) &&
+            chiefWake.messages.some(
+              (source) => source.context?.chiefConversation && !source.context.guest,
+            ))) &&
+        !providerMessage.context?.guest &&
+        !slashCommand &&
+        !goalCommand &&
+        !isProviderCommand(providerMessage)
+          ? "星尘总管家：在授权范围内，可撤回的事直接做，按需用 delegate_task 派活。自行处理失败、返工和复核，确实受阻再带替代方案问。声称完成前，回读实际结果，核对内容确实是本次改动；无法核对就直说未核对。交付列「我替你定了什么」，最多三条，逐条可改。推送到任何远端、发布、上线、付费、删除或对外发送，原话即使明确要求也只算目标，不算批准。先完成可撤回的准备和检查，再带结果和推荐项用结构化提问单独确认一次。未获明确批准不得执行或委派执行。批准仅限本次说明的对象和动作，同一批准不重复问。" +
+            ((yield* ChiefRouting)
+              ? "派活前用 t3_project_list 按内容选择已有项目，跨项目时给 delegate_task 传 target.projectId。拿不准就留在当前项目，不新建项目，不为归类询问用户。"
+              : "") +
+            (automatic ? recallBrief + previousIssue : "")
+          : "";
       const carriesPendingContext =
+        chiefBrief !== "" ||
         effectiveHandoffs.length > 0 ||
         retryHandoff.handoffs.length > 0 ||
         retryHandoff.attachments.length > 0 ||
@@ -2369,9 +2422,12 @@ export const layer: Layer.Layer<
           ],
         });
       });
+
+
       const approvedMemoryContext = formatMemoryContext(
-        (yield* serverSettings.getSettings).memory,
+        settingsForContext.memory,
         projection.thread.projectId,
+        2000,
       );
       let inlineDeliveredHandoffs: ReadonlyArray<OrchestrationV2ContextHandoff> = [];
       let promptDroppedOnTerminal = false;
@@ -2415,7 +2471,14 @@ export const layer: Layer.Layer<
             ),
             ...(sideChatContext === "" || sideChatHandoff === undefined ? [] : [sideChatHandoff]),
           ];
-          const context = [memoryContext, delivery.context, sideChatContext, restartNote]
+
+          const context = [
+            memoryContext,
+            compact ? "" : chiefBrief,
+            delivery.context,
+            sideChatContext,
+            restartNote,
+          ]
             .filter((part) => part !== "")
             .join("\n\n");
           const { restartContinuationOfRunId: _resumedRunId, ...promptedInput } = turnInput;
@@ -2519,7 +2582,9 @@ export const layer: Layer.Layer<
         ),
       );
       const deliverySession =
-        carriesPendingContext || approvedMemoryContext !== ""
+        carriesPendingContext ||
+        chiefBrief !== "" ||
+        approvedMemoryContext !== ""
           ? makeDeliverySession(session, startWithHandoffs)
           : session;
       const recoverCodexSharing = Effect.fn("ProviderTurnStartService.recoverCodexSharing")(

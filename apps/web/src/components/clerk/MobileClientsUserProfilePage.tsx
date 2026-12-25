@@ -1,6 +1,6 @@
 import type { RelayClientDeviceRecord } from "@t3tools/contracts/relay";
 import { T, useGT, useMessages } from "gt-react";
-import { SmartphoneIcon } from "lucide-react";
+import { SmartphoneIcon } from "~/components/stardust-icons";
 
 import { useManagedRelayDevices } from "../../cloud/managedRelayState";
 import { Badge } from "../ui/badge";

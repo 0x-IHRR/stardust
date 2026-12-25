@@ -10,6 +10,7 @@ import {
 import { InspectorTabBar } from "./InspectorTabBar";
 
 const LABELS = {
+  workitems: "工作项",
   artifacts: "产物 3",
   history: "续聊",
   subtasks: "子任务",
@@ -85,7 +86,7 @@ it("opens the run tab without removing existing inspector entries", async () => 
   localStorage.removeItem(INSPECTOR_TAB_STORAGE_KEY);
 });
 
-it("keeps the shared spring slider node when switching tabs", async () => {
+it("keeps the shared slider node when switching tabs", async () => {
   localStorage.removeItem(INSPECTOR_TAB_STORAGE_KEY);
   await using screen = await render(
     <Harness available={["artifacts", "history", "subtasks", "project"]} />,
@@ -93,8 +94,8 @@ it("keeps the shared spring slider node when switching tabs", async () => {
   ); // Tab changes stay in the component.
   const slider = screen.container.querySelector("[data-inspector-tab-slider]")!;
   const style = getComputedStyle(slider);
-  expect(style.transitionDuration).toBe("0.42s");
-  expect(style.transitionTimingFunction).toBe("cubic-bezier(0.3, 1.35, 0.45, 1)");
+  expect(style.transitionDuration).toBe("0.12s");
+  expect(style.transitionTimingFunction).toBe("cubic-bezier(0.32, 0.72, 0, 1)");
   await screen.getByRole("button", { name: "子任务", exact: true }).click();
   expect(screen.container.querySelector("[data-inspector-tab-slider]")).toBe(slider);
   expect(

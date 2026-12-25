@@ -1,3 +1,4 @@
+import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, describe, it } from "@effect/vitest";
 import {
@@ -145,7 +146,9 @@ const makeHarness = Effect.fn("providerInstallation.test.makeHarness")(function*
         }),
     }),
   );
-  const context = yield* Layer.build(ProviderInstallation.layer.pipe(Layer.provide(dependencies)));
+  const context = yield* Layer.build(
+    ProviderInstallation.layer.pipe(Layer.provide(Layer.merge(dependencies, NodeCrypto.layer))),
+  );
   const connect = Effect.service(ProviderInstallation.ProviderInstallation).pipe(
     Effect.provide(context),
   );

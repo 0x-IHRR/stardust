@@ -377,3 +377,22 @@ it("keeps a server-confirmed result under the original step when the plan advanc
   expect(result.element().closest("li")?.textContent).toContain("实施修改并验证");
   expect(result.element().closest("li")?.textContent).not.toContain("交回结果与验证证据");
 });
+
+it("one click approves only the displayed reads of this node, without a session grant", async () => {
+  using _locale = testUiLocale("zh-CN");
+  const read = { requestKind: "file-read", readNodeId: "worker" } as const;
+  const data = input([
+    request("first", { ...read, detail: "src/a.ts" }),
+    request("write", { requestKind: "file-change" }),
+    request("second", { ...read, detail: "src/b.ts" }),
+    request("other", { ...read, readNodeId: "other" }),
+  ]);
+  await using screen = await render(<TaskTrailApproval input={data} />);
+  await expect.element(screen.getByText("src/b.ts", { exact: false })).toBeVisible();
+  expect(screen.getByRole("button", { name: "本会话都允许" }).query()).toBeNull();
+  await screen.getByRole("button", { name: "批准 2 项读取" }).click();
+  expect(vi.mocked(data.onRespond).mock.calls).toEqual([
+    ["first", "accept"],
+    ["second", "accept"],
+  ]);
+});

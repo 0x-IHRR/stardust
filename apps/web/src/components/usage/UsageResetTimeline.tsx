@@ -20,7 +20,7 @@ export function resetTimelineGeometry(now: number, v9 = false) {
     return day.getTime();
   });
   const left = v9 ? 165 : 112;
-  const width = v9 ? 850 : 952;
+  const width = v9 ? 772 : 952;
   const x = (at: number) => {
     let day = dates.findIndex((end, i) => i > 0 && at < end) - 1;
     if (day < 0) day = at < dates[0]! ? 0 : 6;
@@ -138,7 +138,7 @@ export function UsageResetTimeline({
   if (!lanes.length) return null;
 
   const viewWidth = v9 ? 1040 : 1080;
-  const rowHeight = v9 ? 56 : 64;
+  const rowHeight = v9 ? 48 : 64;
   const firstRow = v9 ? 60 : 70;
   const height = v9 ? Math.max(140, 72 + lanes.length * rowHeight) : 42 + lanes.length * rowHeight;
   const rows = lanes.map((lane, index) => {
@@ -255,9 +255,6 @@ export function UsageResetTimeline({
           <span>{text("Resets this week")}</span>
           <span data-lv9="sub">{text("Dots show resets. Stripes show time without quota.")}</span>
         </div>
-        <div data-lv9="gantt-readout" role="status" data-usage-readout>
-          {hint}
-        </div>
         <div className="usage-timeline-chart">
           <svg
             data-lv9="gantt-svg"
@@ -278,7 +275,7 @@ export function UsageResetTimeline({
                   y1="0"
                   x2="0"
                   y2="7"
-                  stroke="var(--v9-red)"
+                  stroke="var(--v9-amber)"
                   strokeWidth="2"
                   opacity="0.45"
                 />
@@ -313,7 +310,11 @@ export function UsageResetTimeline({
                     fontWeight={i === 0 ? 700 : 500}
                     fill={i === 0 ? "var(--fg)" : "var(--fg-3)"}
                   >
-                    {i === 0 ? `${wd}(${text("Today")})` : wd}
+                    {i === 0 ? text("Today") : wd}{" "}
+                    {new Date(at).toLocaleDateString(readUiLocale(), {
+                      month: "numeric",
+                      day: "numeric",
+                    })}
                   </text>
                 </g>
               );
@@ -345,7 +346,7 @@ export function UsageResetTimeline({
                 hasGap && gapEvent?.runOut != null ? Math.max(now, gapEvent.runOut) : main.at;
               const runX = x(runAt);
               const resX = x(main.at);
-              const laneCol = hasGap ? "var(--v9-red)" : "var(--v9-green)";
+              const laneCol = hasGap ? "var(--v9-amber)" : "var(--v9-green)";
               const hasResetCredits = lane.pool.accounts.some(
                 (account) =>
                   account.redeem && (account.limits.resetCredits?.availableCount ?? 0) > 0,
@@ -373,13 +374,22 @@ export function UsageResetTimeline({
                   >
                     {title}
                   </text>
-                  <rect x={L} y={y - 7} width={W} height={14} rx={7} fill="var(--fill)" />
+                  <text
+                    x={viewWidth - 4}
+                    y={y + 4}
+                    textAnchor="end"
+                    fontSize="11"
+                    fill="var(--fg-2)"
+                  >
+                    {stamp(main.at)}
+                  </text>
+                  <rect x={L} y={y - 5} width={W} height={10} rx={5} fill="var(--fill)" />
                   <rect
                     x={nowX}
-                    y={y - 7}
-                    width={Math.max(8, runX - nowX)}
-                    height={14}
-                    rx={7}
+                    y={y - 5}
+                    width={Math.max(0, runX - nowX)}
+                    height={10}
+                    rx={5}
                     fill={laneCol}
                     opacity={0.86}
                   />
@@ -466,7 +476,7 @@ export function UsageResetTimeline({
                   <rect
                     x={resX}
                     y={y - 5}
-                    width={Math.max(8, R - resX)}
+                    width={Math.max(0, R - resX)}
                     height={10}
                     rx={5}
                     fill={laneCol}
@@ -487,6 +497,9 @@ export function UsageResetTimeline({
             })}
           </svg>
           {detailPopover}
+        </div>
+        <div data-lv9="gantt-readout" role="status" data-usage-readout>
+          {hint}
         </div>
       </div>
     );

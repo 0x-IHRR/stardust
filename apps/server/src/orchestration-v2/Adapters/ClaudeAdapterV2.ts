@@ -1,5 +1,8 @@
+import { noteStartupTimeout } from "../ProviderStartupHealth.ts";
 import * as PtyAdapter from "@t3tools/shared/PtyAdapter";
 import {
+  isClaudeTerminalStartupTimeout,
+  isClaudeFolderTrustRequired,
   makeClaudeTerminalQueryFactory,
   type ClaudeTerminalQueryRuntime,
 } from "./ClaudeTerminalQuery.ts";
@@ -1060,7 +1063,12 @@ function claudeProcessExitFailure(
   cause: Cause.Cause<ClaudeAgentSdkQueryRunnerError>,
 ): { readonly message: string; readonly code: string } | undefined {
   const error = Cause.squash(cause);
-  const exit = claudeProcessExit(isClaudeAgentSdkQueryRunnerError(error) ? error.cause : error);
+  const original = isClaudeAgentSdkQueryRunnerError(error) ? error.cause : error;
+  if (isClaudeFolderTrustRequired(original))
+    return { message: original.message, code: "claude_folder_trust_required" };
+  if (isClaudeTerminalStartupTimeout(original))
+    return { message: original.message, code: "claude_terminal_startup_timeout" };
+  const exit = claudeProcessExit(original);
   return exit === undefined ? undefined : { message: `${exit.status}.`, code: exit.code };
 }
 
@@ -10291,6 +10299,7 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
           readonly failure?: OrchestrationV2ProviderFailure;
           readonly threadDisposition?: "reusable" | "broken";
           readonly result?: SDKResultMessage;
+          readonly promptDropped?: true;
         }) {
           // A turn stopped by the retry budget settles as failed with the retry's error.
           const retryBudgetFailure = requested.context.retryBudgetFailure;
@@ -10508,6 +10517,7 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
           }
 
           const threadDisposition = input.threadDisposition ?? "reusable";
+          const promptDelivery = input.promptDropped ? { promptDropped: true as const } : {};
           const terminalEvent: ProviderAdapter.ProviderAdapterV2Event =
             input.status === "failed"
               ? {
@@ -10522,6 +10532,7 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
                   ),
                   status: input.status,
                   failure: input.failure ?? makeProviderFailure({ class: "provider_error" }),
+                  ...promptDelivery,
                   ...(providerRetry === undefined
                     ? {}
                     : {
@@ -10538,6 +10549,7 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
                   runOrdinal: input.context.input.runOrdinal,
                   status: input.status,
                   failure: null,
+                  ...promptDelivery,
                   threadDisposition,
                 };
           yield* Effect.all(
@@ -10551,6 +10563,7 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
                     status: input.status,
                     completedAt: input.completedAt,
                   }),
+                  ...promptDelivery,
                   turnTokenUsage: normalizeClaudeTurnTokenUsage(
                     input.result,
                     input.context.subagentsByTaskId.size > 0 ||
@@ -10786,6 +10799,13 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
           const subagents = yield* Ref.get(sessionSubagentsByTaskId);
           const buffered = (yield* Ref.get(wakeBuffers)).get(closedQuery.nativeThreadId)?.messages;
           if (current === context) {
+            const startup =
+              !interrupted && cause !== undefined ? claudeProcessExitFailure(cause) : undefined;
+            if (startup?.code === "claude_terminal_startup_timeout")
+              noteStartupTimeout(
+                adapterOptions.instanceId,
+                DateTime.toEpochMillis(yield* DateTime.now),
+              );
             yield* finalizeActiveTurn({
               context,
               status: interrupted ? "interrupted" : "failed",
@@ -10795,7 +10815,7 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
                 : {
                     failure: makeProviderFailure({
                       cause: cause === undefined ? undefined : Cause.squash(cause),
-                      ...(cause === undefined ? {} : claudeProcessExitFailure(cause)),
+                      ...startup,
                       fallbackMessage:
                         "Claude Code closed the connection before returning a final result.",
                       class: "transport_error",
@@ -11792,7 +11812,7 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
               failure: makeProviderFailure({
                 class: "provider_error",
                 code: "claude_mod_ui_unsupported",
-                message: `The Claude Code mod "${focusedPlugin}" is waiting for input in its terminal pane, which T3 Code cannot show. Disable the mod for sessions run from T3 Code, or run the task in the Claude Code terminal.`,
+                message: `The Claude Code mod "${focusedPlugin}" is waiting for input in its terminal pane, which Stardust cannot show. Disable the mod for sessions run from Stardust, or run the task in the Claude Code terminal.`,
               }),
             });
             // Closing ends the CLI process and abandons the held tool call
@@ -13129,11 +13149,18 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
               }
               return;
             }
+            const promptDropped =
+              "prompt_dropped" in message &&
+              message.prompt_dropped === true &&
+              context.promptUuid !== null &&
+              context.nativeMessageCursor === null &&
+              claudeEchoedPromptUuids(message).includes(context.promptUuid);
             yield* finalizeActiveTurn({
               context,
               status,
               completedAt,
               result: message,
+              ...(promptDropped ? { promptDropped: true } : {}),
               ...(terminalFailure === null ? {} : { failure: terminalFailure }),
             });
           }
@@ -13663,7 +13690,17 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
         });
 
         const canUseTool: CanUseTool = (toolName, toolInput, callbackOptions) =>
-          runPromise(canUseToolEffect(toolName, toolInput, callbackOptions));
+          runPromise(
+            canUseToolEffect(
+              toolName,
+              toolInput,
+              callbackOptions,
+              // Startup asks for a directory decision before there is a model tool call.
+              toolName === "AskUserQuestion" && callbackOptions.toolUseID.startsWith("workspace-")
+                ? { startToolCall: false }
+                : undefined,
+            ),
+          );
 
         const onElicitationEffect = Effect.fn("ClaudeAdapterV2.onElicitation")(function* (
           request: ElicitationRequest,
@@ -14772,7 +14809,7 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
                 }
                 const nativeItemId = `bypass-policy-downgrade:${context.providerTurnId}`;
                 const notice =
-                  "T3 could not confirm Claude bypass permissions here, so Full access is running with approval checks.";
+                  "Claude could not confirm that approvals can be skipped. Full access still requires approval checks.";
                 yield* emitProviderEvent({
                   type: "turn_item.updated",
                   driver: CLAUDE_PROVIDER,

@@ -2,7 +2,7 @@ import { T, msg, useGT, useLocale, useMessages } from "gt-react";
 
 import { uiText } from "~/i18n";
 import { DESKTOP_THEMES } from "@t3tools/shared/themePalettes";
-import { MonitorIcon, MoonIcon, PaletteIcon, SunIcon } from "lucide-react";
+import { MonitorIcon, MoonIcon, PaletteIcon, SunIcon } from "~/components/stardust-icons";
 
 import { m } from "../i18n/messages";
 import { useCustomThemes } from "../hooks/useCustomThemes";

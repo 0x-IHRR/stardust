@@ -1,3 +1,4 @@
+import { routeToProject } from "./chiefRouting.ts";
 import * as NodeSqlite from "node:sqlite";
 
 import { assert, it } from "@effect/vitest";
@@ -1294,6 +1295,29 @@ it.effect("keeps delegated child pull-request links independent of the parent", 
     assert.equal(child.thread.branch, parent.thread.branch);
     assert.equal(child.thread.worktreePath, parent.thread.worktreePath);
     assert.equal(child.thread.lineage.parentThreadId, parentThreadId);
+
+    const other = ProjectId.make("project:other");
+    const routed = yield* orchestrator.dispatch({
+      type: "delegated_task.request",
+      ...routeToProject(other),
+      commandId: CommandId.make("delegate-other"),
+      parentThreadId,
+      parentRunId: parentRun.id,
+      parentNodeId: parentRun.rootNodeId!,
+      task: "Work in other",
+      modelSelection,
+      runtimeMode: "approval-required",
+      interactionMode: "default",
+      createdBy: "agent",
+      creationSource: "mcp",
+    });
+    const event = routed.storedEvents.find((row) => row.event.type === "thread.created")!.event;
+    const moved = yield* projections.getThreadProjection(event.threadId);
+    assert.equal(moved.thread.projectId, other);
+    assert.equal(moved.thread.lineage.parentThreadId, parentThreadId);
+    assert.isNull(moved.thread.worktreePath);
+    assert.isNull(moved.thread.branch);
+    assert.equal(moved.thread.runtimeMode, "approval-required");
 
     const childPullRequest = {
       ...parentPullRequest,

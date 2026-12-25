@@ -1,4 +1,5 @@
 import {
+  Fragment,
   useEffect,
   useId,
   useLayoutEffect,
@@ -7,7 +8,7 @@ import {
   type CSSProperties,
   type ReactNode,
 } from "react";
-import { ChevronUpIcon } from "lucide-react";
+import { ChevronUpIcon } from "~/components/stardust-icons";
 
 import { useUiText } from "~/i18n/useUiText";
 import type { TaskProgressSnapshot } from "../../taskProgress";
@@ -215,7 +216,10 @@ export function TaskPlanCapsule({
   }, [fading, onDismissed]);
 
   const extras = (milestone: Milestone): ReactNode => {
-    const results = milestone.stepIds.map((id) => approvalResults?.[id]).filter(Boolean);
+    const results = milestone.stepIds.flatMap((id) => {
+      const result = approvalResults?.[id];
+      return result ? [<Fragment key={id}>{result}</Fragment>] : [];
+    });
     const card =
       needStep !== undefined && milestone.stepIds.includes(needStep)
         ? (approval?.card ?? decision ?? null)

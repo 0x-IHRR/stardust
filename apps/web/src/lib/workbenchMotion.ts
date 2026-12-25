@@ -206,11 +206,12 @@ export function useInboxExitRows<T extends { key: string }>(
  * Keeps a disclosure's content mounted while it closes, so a collapse can play before the
  * content leaves the DOM. Reopening mid-close simply reverses; reduced motion unmounts at once.
  */
-export function usePresence(open: boolean, exitMs: number = MOTION.exit) {
+export function usePresence(open: boolean, exitMs: number = MOTION.exit, appear = false) {
   const reduced = useMediaQuery(REDUCED_MOTION);
   const [mounted, setMounted] = useState(open);
-  // Content open on first render is already there: it must not unfold when the app loads.
-  const [initial, setInitial] = useState(open);
+  // Content open on first render is already there: it must not unfold when the app loads. A
+  // caller that mounts it because something just changed (`appear`) wants it to unfold instead.
+  const [initial, setInitial] = useState(open && !appear);
   if (!open && initial) setInitial(false);
   if (open && !mounted) setMounted(true);
   if (!open && mounted && reduced) setMounted(false);
@@ -222,4 +223,29 @@ export function usePresence(open: boolean, exitMs: number = MOTION.exit) {
     return () => clearTimeout(timer);
   }, [closing, exitMs]);
   return { mounted, closing, initial };
+}
+
+/** True while the system asks for reduced motion; every script-driven wait collapses to zero. */
+export function useReducedMotion() {
+  return useMediaQuery(REDUCED_MOTION);
+}
+
+/** `behavior` for a programmatic scroll: smooth, unless the system asks for reduced motion. */
+export function scrollBehavior(): ScrollBehavior {
+  return typeof window !== "undefined" && window.matchMedia(REDUCED_MOTION).matches
+    ? "auto"
+    : "smooth";
+}
+
+/**
+ * The last non-empty value, so content that is folding away can keep showing what it showed.
+ * Values are compared by `keyOf`, not identity: callers rebuild their objects every render.
+ */
+export function useHeldValue<T>(
+  value: T | null | undefined,
+  keyOf: (value: T) => string,
+): T | null {
+  const [held, setHeld] = useState<T | null>(value ?? null);
+  if (value != null && (held === null || keyOf(held) !== keyOf(value))) setHeld(value);
+  return value ?? held;
 }

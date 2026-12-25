@@ -1,4 +1,6 @@
+import { usePhoneShell } from "../workdesk/phoneContext";
 import { m } from "~/i18n/messages";
+import { recordSkillUse } from "../workdesk/workdeskSkillsLogic";
 import { useUiText } from "~/i18n/useUiText";
 import { DraftPersistenceNotice } from "./DraftPersistenceNotice";
 import { ThreadArtifactAttention } from "./ThreadArtifactAttention";
@@ -96,6 +98,7 @@ import {
   replaceTextRange,
 } from "../../composer-logic";
 import { DEFAULT_COMPOSER_PLACEHOLDER } from "../../composerPlaceholder";
+import { useOrgThreadContext } from "../organization/OrgThread";
 import { deriveComposerSendState, getAntigravitySendBlockReason } from "../ChatView.logic";
 import { threadHasStarted } from "../../lib/chatThreadActions";
 import {
@@ -259,7 +262,7 @@ import { observeResize } from "~/lib/observeResize";
 const isEnvironmentRequestInvalidError = Schema.is(EnvironmentRequestInvalidError);
 import { toastManager } from "../ui/toast";
 import { m as resolveMessage } from "../../i18n/messages";
-import { BuildingIcon, PlayIcon, ReplyIcon } from "lucide-react";
+import { BuildingIcon, PlayIcon, ReplyIcon } from "~/components/stardust-icons";
 import { useNavigate } from "@tanstack/react-router";
 import { assistantCitationLabel } from "@t3tools/shared/assistantCitations";
 import { assistantCitationNavigation } from "../../lib/assistantCitationNavigation";
@@ -316,6 +319,14 @@ import {
 } from "./preparingComposerImages";
 import { HELD_COMPOSER_SEND_BANNER_ID } from "./ComposerHeldSendBanner";
 import { ComposerControlsBar } from "./ComposerControlsBar";
+import { useWorkbenchMode } from "../../workbenchMode";
+import {
+  GOAL_PLACEHOLDER,
+  GOAL_SURFACE_CLASS,
+  GoalReceiptCard,
+  GoalTargetLine,
+  useGoalComposer,
+} from "../workdesk/WorkdeskGoal";
 import { composerCommandKeyHandler } from "./composerCommandKey";
 import { promptSuggestionToAccept, usePromptSuggestion } from "./usePromptSuggestion";
 import { useFreshSessionArmed } from "./freshSessionArms";
@@ -520,7 +531,7 @@ export interface ChatComposerProps {
   onProviderModelSelect: (
     instanceId: ProviderInstanceId,
     model: string,
-    options?: { focusComposer?: boolean },
+    options?: { focusComposer?: boolean; routed?: boolean },
   ) => void;
   onOpenProviderSetup: (instanceId: ProviderInstanceId) => void;
   getModelDisabledReason: (instanceId: ProviderInstanceId, model: string) => string | null;
@@ -537,6 +548,15 @@ const NO_PROVIDER_SKILLS: ServerProvider["skills"] = [];
 const NO_PROVIDER_SLASH_COMMANDS: ServerProvider["slashCommands"] = [];
 
 export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps) {
+  // A Bot thread asks for more detail or an answer to the decision above it.
+  const orgThread = useOrgThreadContext(
+    props.routeKind === "server" ? props.routeThreadRef.threadId : null,
+  );
+  const phone = usePhoneShell();
+  const workbenchOrca = useWorkbenchMode((state) => phone || state.mode === "orca");
+  const orgThreadPlaceholder = orgThread.context
+    ? "补充要求，或直接回答上面的决定…… @ 文件 · $ 技能 · / 命令"
+    : null;
   const gt = useGT();
   const uiText = useUiText();
   const {
@@ -1348,6 +1368,10 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
           !(questionPreparations[attachmentTargetKey] ?? 0),
         isResponding: activePendingIsResponding,
         isComplete: Boolean(activePendingResolvedAnswers),
+        onSkip:
+          activePendingUserInput?.dismissible === true
+            ? () => onDismissActivePendingUserInput(activePendingUserInput.requestId)
+            : null,
       }
     : null;
   const hasMessageToSend = composerSendState.hasSendableContent || messageHasPreparingImages;
@@ -1378,6 +1402,15 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
   const setPrompt = (nextPrompt: string) => {
     setComposerDraftPrompt(composerDraftTarget, nextPrompt);
   };
+  // 「交代新目的」: the same composer holds a new goal for the chief instead of a reply here.
+  const goal = useGoalComposer({
+    promptRef,
+    setPrompt,
+    focusComposer,
+    draftTargetKey: composerDraftTargetKey,
+    environmentId,
+    projectId: activeProjectId,
+  });
 
   const addComposerImage = (image: ComposerImageAttachment) =>
     addComposerDraftImages(attachmentDraftTarget, [image]);
@@ -2115,7 +2148,14 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
         });
         if (applied) {
           setComposerHighlightedItemId(null);
-          setIsComposerModelPickerOpen(true);
+          // With no provider running there is no picker to open: /model goes to the provider's
+          // settings (as the composer's own button does) instead of doing nothing.
+          if (showProviderUnavailable) {
+            if (providerSetupInstanceId) onOpenProviderSetup(providerSetupInstanceId);
+            else toastManager.add({ type: "info", title: gt("No provider available") });
+          } else {
+            setIsComposerModelPickerOpen(true);
+          }
         }
         return;
       }
@@ -2169,6 +2209,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
       return;
     }
     if (item.type === "skill") {
+      recordSkillUse(item.skill.name);
       const replacement = `$${item.skill.name} `;
       const replacementRangeEnd = extendReplacementRangeForTrailingSpace(
         snapshot.value,
@@ -2327,6 +2368,10 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     submissionIntent?: ComposerSubmissionIntent,
     options?: { readonly afterDictation?: boolean },
   ) => {
+    if (goal.goalMode) {
+      event?.preventDefault();
+      return goal.submitGoal();
+    }
     if (voiceInputActive && !options?.afterDictation) {
       event?.preventDefault();
       const queuedOwnerKey = attachmentTargetKey;
@@ -3657,6 +3702,39 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     <form
       ref={composerFormRef}
       onSubmit={submitComposerStable}
+      onKeyDownCapture={(event) => {
+        // An empty answer must not send a previous digit selection or skip a new question.
+        if (
+          pendingUserInputs.length &&
+          event.key === "Enter" &&
+          !event.shiftKey &&
+          event.target instanceof Element &&
+          event.target.closest('[data-testid="composer-editor"]')
+        ) {
+          if (event.nativeEvent.isComposing || event.keyCode === 229) {
+            event.stopPropagation();
+            return;
+          }
+          if (event.repeat || !activePendingProgress?.customAnswer.trim()) {
+            event.preventDefault();
+            event.stopPropagation();
+            return;
+          }
+        }
+        // Esc steps out of the new-goal draft (keeping it) unless a menu inside needs the key.
+        if (
+          event.key === "Escape" &&
+          goal.goalMode &&
+          !composerSendHeld &&
+          !composerSuggestionsVisible &&
+          !isStashMenuOpen &&
+          !event.nativeEvent.isComposing
+        ) {
+          event.preventDefault();
+          event.stopPropagation();
+          goal.leaveGoal();
+        }
+      }}
       onKeyDown={(event) => {
         if (
           event.key === "Escape" &&
@@ -3724,7 +3802,11 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
           <ComposerBannerStack items={shelfItems} />
           {showComposerTopDrawer ? (
             <ComposerBanner.Attachment>
-              <ComposerBanner.Root data-chat-composer-top-drawer="true" variant="info">
+              <ComposerBanner.Root
+                data-chat-composer-top-drawer="true"
+                variant="info"
+                data-judgment-question={pendingUserInputs.length > 0 ? "" : undefined}
+              >
                 {pendingUserInputs.length > 0 ? (
                   <ComposerPendingUserInputPanel
                     pendingUserInputs={pendingUserInputs}
@@ -3761,7 +3843,8 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
           focusComposer={focusComposer}
         />
       ) : null}
-      <div className="relative">
+      {workbenchOrca ? <GoalReceiptCard /> : null}
+      <div className="relative" data-workdesk-goal-mode={goal.goalMode ? "true" : undefined}>
         <ComposerSurface.Main
           ref={composerMainSurfaceRef}
           data-inline-resting-controls="true"
@@ -3772,11 +3855,12 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
             data-chat-composer-surface="true"
             data-chat-composer-mobile-collapsed={isComposerCollapsedMobile ? "true" : "false"}
             className={cn(
-              "rounded-2xl transition-[background-color] duration-200",
+              "rounded-2xl transition-[background-color] duration-(--motion-enter)",
               "in-data-[thread-context-over]:bg-accent/45 in-data-[thread-context-over]:ring-1 in-data-[thread-context-over]:ring-inset in-data-[thread-context-over]:ring-primary/70",
               isDragOverComposer ? "bg-accent/45 ring-1 ring-inset ring-primary/70" : null,
               projectSelectionRequired ? "opacity-75" : null,
               composerProviderState.composerSurfaceClassName,
+              goal.goalMode ? GOAL_SURFACE_CLASS : null,
             )}
           >
             {showCollapsedMobilePromptRow ? (
@@ -3929,13 +4013,17 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                   />
                 )}
 
+              {goal.goalMode ? (
+                <GoalTargetLine environmentId={environmentId} projectId={activeProjectId} />
+              ) : null}
+
               {composerAttachmentMediaRow}
 
               {composerAttachmentFileList}
 
               <div
                 className={cn(
-                  "relative transition-opacity duration-150",
+                  "relative transition-opacity duration-(--motion-swap)",
                   composerSendHeld && "opacity-65",
                 )}
               >
@@ -3984,23 +4072,31 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                     onCitationDraftSave={saveCitationDraftToPromptStable}
                     onPaste={onComposerPasteStable}
                     placeholder={
-                      isComposerApprovalState
-                        ? activePendingApproval?.supportsFeedback
-                          ? gt("Send feedback to decline this request")
-                          : gt("Send a message to decline and redirect the agent")
-                        : activePendingProgress
-                          ? isChoiceOnlyPendingQuestion
-                            ? gt("Choose an option above")
-                            : activePendingProgress.activeQuestion?.options.length === 0
-                              ? gt("Type your answer")
-                              : gt(
-                                  "Type your own answer, or leave this blank to use the selected option",
-                                )
-                          : projectSelectionRequired
-                            ? gt("Choose a project above to start a thread")
-                            : showProviderUnavailable
-                              ? uiText("Enable a provider in Settings to send a message")
-                              : (offeredPromptSuggestion ?? uiText(DEFAULT_COMPOSER_PLACEHOLDER))
+                      goal.goalMode
+                        ? GOAL_PLACEHOLDER
+                        : isComposerApprovalState
+                          ? activePendingApproval?.supportsFeedback
+                            ? gt("Send feedback to decline this request")
+                            : gt("Send a message to decline and redirect the agent")
+                          : activePendingProgress
+                            ? isChoiceOnlyPendingQuestion
+                              ? gt("Choose an option above")
+                              : activePendingProgress.activeQuestion?.options.length === 0
+                                ? gt("Type your answer")
+                                : gt(
+                                    "Type your own answer, or leave this blank to use the selected option",
+                                  )
+                            : projectSelectionRequired
+                              ? gt("Choose a project above to start a thread")
+                              : showProviderUnavailable
+                                ? uiText("Enable a provider in Settings to send a message")
+                                : phone
+                                  ? environmentUnavailable
+                                    ? "连不上电脑…"
+                                    : "说点什么…"
+                                  : (offeredPromptSuggestion ??
+                                    orgThreadPlaceholder ??
+                                    uiText(DEFAULT_COMPOSER_PLACEHOLDER))
                     }
                     placeholderSuffix={
                       offeredPromptSuggestion !== null ? (
@@ -4024,6 +4120,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                       ) : undefined
                     }
                     disabled={
+                      (phone && environmentUnavailable !== null) ||
                       projectSelectionRequired ||
                       isChoiceOnlyPendingQuestion ||
                       activePendingIsResponding ||

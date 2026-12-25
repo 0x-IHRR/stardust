@@ -25,7 +25,7 @@ import {
   RotateCcwIcon,
   ScrollTextIcon,
   Trash2Icon,
-} from "lucide-react";
+} from "~/components/stardust-icons";
 import { Branch, msg, T, useGT, useMessages } from "gt-react";
 import { useId, useState } from "react";
 

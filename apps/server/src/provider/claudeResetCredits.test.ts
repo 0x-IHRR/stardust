@@ -37,6 +37,16 @@ const respond = (status: number, body: unknown) =>
   );
 const refuseRequests = HttpClient.make(() => Effect.die("must not send a request"));
 
+it("reads default and custom Claude homes from distinct keychain service names", () => {
+  const defaultDir = "/Users/test/.claude";
+  expect(ClaudeResetCredits.claudeKeychainServiceName(defaultDir, defaultDir)).toBe(
+    "Claude Code-credentials",
+  );
+  expect(ClaudeResetCredits.claudeKeychainServiceName("/Users/test/.claude-work", defaultDir)).toBe(
+    "Claude Code-credentials-03abf0ee",
+  );
+});
+
 describe("claudeResetCreditsToContract", () => {
   it("counts live grants and pins the next usable one", () => {
     expect(

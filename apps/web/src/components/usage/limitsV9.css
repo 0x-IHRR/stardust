@@ -4,9 +4,11 @@
  * Every rule is scoped under `.lv9` so nothing leaks into other pages; the V9 tokens are declared on `.lv9` too.
  */
 [data-lv9-root] {
+  --usage-star: #8672ed;
+  --usage-star-eye: #fff;
   --motion-scale: 1;
-  --spring: cubic-bezier(0.3, 0.7, 0.2, 1);
-  --spring-flip: cubic-bezier(0.22, 1.08, 0.36, 1);
+  --spring: var(--motion-ease-standard);
+  --spring-flip: var(--motion-ease-pop);
 
   --ac: #ff5a1f;
   --ac-soft: rgba(255, 90, 31, 0.1);
@@ -18,7 +20,7 @@
   --glass-strong: rgba(255, 255, 255, 0.95);
   --fg: var(--foreground, #1d1d1f);
   --fg-2: #6e6e73;
-  --fg-3: #9a9aa1;
+  --fg-3: #71717c;
   --line: rgba(0, 0, 0, 0.085);
   --hair: rgba(0, 0, 0, 0.055);
   --fill: rgba(118, 118, 128, 0.095);
@@ -26,27 +28,24 @@
   --sel-surface: rgba(0, 0, 0, 0.048);
   --r0: #e8e8ed;
 
-  --ok: #1d8a3f;
+  --ok: #107859;
   --ok-bg: rgba(52, 199, 89, 0.13);
   --warn: #c25400;
   --warn-bg: rgba(255, 149, 0, 0.14);
   --bad: #d70015;
   --bad-bg: rgba(255, 59, 48, 0.12);
   --blue: #007aff;
-  --violet: #7c5ce6;
+  --violet: #6955db;
   --violet-bg: rgba(124, 92, 230, 0.12);
   --v9-red: #ff3b30;
-  --v9-green: #34c759;
+  --v9-green: #31b38d;
   --v9-blue: #4285f4;
-  --v9-amber: #ff9500;
+  --v9-amber: #f3a346;
   --v9-on-ac: #ffffff;
 
-  --shadow-card:
-    0 0 0 0.5px rgba(0, 0, 0, 0.075), 0 1px 2px rgba(0, 0, 0, 0.03), 0 8px 24px rgba(0, 0, 0, 0.035);
-  --shadow-float:
-    0 0 0 0.5px rgba(0, 0, 0, 0.09), 0 16px 40px -8px rgba(0, 0, 0, 0.16),
-    0 4px 12px rgba(0, 0, 0, 0.05);
-  --shadow-elevated: 0 0 0 0.5px rgba(0, 0, 0, 0.14), 0 12px 30px -6px rgba(0, 0, 0, 0.13);
+  --shadow-card: var(--elevation-1);
+  --shadow-float: var(--elevation-3);
+  --shadow-elevated: var(--elevation-2);
 
   font-size: 13px;
   line-height: 1.5;
@@ -75,9 +74,9 @@
   --blue: #0a84ff;
   --violet: #a78bfa;
   --violet-bg: rgba(167, 139, 250, 0.16);
-  --shadow-card: 0 0 0 0.5px rgba(255, 255, 255, 0.1), 0 8px 28px rgba(0, 0, 0, 0.38);
-  --shadow-float: 0 0 0 0.5px rgba(255, 255, 255, 0.14), 0 20px 50px rgba(0, 0, 0, 0.65);
-  --shadow-elevated: 0 0 0 0.5px rgba(255, 255, 255, 0.22), 0 14px 36px rgba(0, 0, 0, 0.55);
+  --shadow-card: var(--elevation-1);
+  --shadow-float: var(--elevation-3);
+  --shadow-elevated: var(--elevation-2);
 }
 
 /* V9 base resets, zero specificity so they never beat a rule below. */
@@ -181,9 +180,9 @@
   color: var(--fg);
   white-space: nowrap;
   transition:
-    background 180ms,
-    transform 160ms var(--spring),
-    box-shadow 180ms;
+    background var(--motion-exit),
+    transform var(--motion-swap) var(--spring),
+    box-shadow var(--motion-exit);
 }
 [data-lv9-root] [data-lv9~="chip-btn"]:hover {
   background: var(--fill-hover);
@@ -221,7 +220,7 @@
   color: var(--fg-2);
   border-radius: 7.5px;
   white-space: nowrap;
-  transition: color calc(180ms * var(--motion-scale));
+  transition: color calc(var(--motion-exit) * var(--motion-scale));
   display: inline-flex;
   align-items: center;
   gap: 4px;
@@ -268,14 +267,16 @@
   color: var(--fg-2);
 }
 [data-lv9-root] [data-lv9~="risk-headline"] {
-  font-size: 19px;
-  font-weight: 700;
-  letter-spacing: -0.02em;
-  margin-top: 4px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 17px;
+  font-weight: 650;
+  letter-spacing: -0.01em;
 }
 [data-lv9-root] [data-lv9~="risk-headline"] em {
   font-style: normal;
-  color: var(--bad);
+  color: var(--fg);
 }
 /* V11: a calm sentence stays ink-colored; only an alert is tinted. */
 [data-lv9-root] [data-lv9~="risk-headline"] em[data-lv9~="ok"] {
@@ -288,21 +289,20 @@
 }
 [data-lv9-root] [data-lv9~="risk-chips"] {
   display: flex;
-  gap: 7px;
+  gap: 5px;
   flex-wrap: wrap;
-  margin-top: 8px;
 }
 [data-lv9-root] [data-lv9~="risk-chip"] {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  padding: 5px 10px;
-  border-radius: 999px;
-  font-size: 11.8px;
+  padding: 3px 7px;
+  border-radius: 6px;
+  font-size: 11px;
   font-weight: 560;
   background: var(--fill);
   color: var(--fg);
-  transition: transform 160ms var(--spring);
+  transition: transform var(--motion-swap) var(--spring);
 }
 [data-lv9-root] [data-lv9~="risk-chip"]:hover {
   transform: translateY(-1px);
@@ -589,7 +589,7 @@ html:root:is([data-theme-id="apple"], [data-theme-id="stardust"])
   width: 100%;
   height: 100%;
   transform: rotateX(var(--rx, 0deg)) rotateY(var(--ry, 0deg));
-  transition: transform 220ms ease-out;
+  transition: transform var(--motion-enter) var(--motion-ease-standard);
   transform-style: preserve-3d;
 }
 [data-lv9-root] [data-lv9~="vessel-flip"] {
@@ -614,8 +614,8 @@ html:root:is([data-theme-id="apple"], [data-theme-id="stardust"])
 [data-lv9-root] [data-lv9~="vessel-face"] {
   position: absolute;
   inset: 0;
-  border-radius: 20px;
-  padding: 17px 18px;
+  border-radius: 17px;
+  padding: 14px 16px;
   backface-visibility: hidden;
   -webkit-backface-visibility: hidden;
   display: flex;
@@ -625,8 +625,8 @@ html:root:is([data-theme-id="apple"], [data-theme-id="stardust"])
   box-shadow: var(--shadow-card);
   border: 0.5px solid var(--line);
   transition:
-    box-shadow 240ms ease,
-    transform 240ms var(--spring);
+    box-shadow var(--motion-expand) var(--motion-ease-standard),
+    transform var(--motion-expand) var(--spring);
 }
 [data-lv9-root] [data-lv9~="vessel-face"][data-lv9~="back"] {
   transform: rotateY(180deg);
@@ -654,7 +654,7 @@ html:root:is([data-theme-id="apple"], [data-theme-id="stardust"])
     transparent 62%
   );
   opacity: 0;
-  transition: opacity 220ms ease;
+  transition: opacity var(--motion-enter) var(--motion-ease-standard);
 }
 :is(.dark) [data-lv9-root] [data-lv9~="vessel-sheen"] {
   background: radial-gradient(
@@ -754,7 +754,9 @@ html:root:is([data-theme-id="apple"], [data-theme-id="stardust"])
   font-weight: 600;
   background: var(--fill);
   color: var(--fg-2);
-  transition: all 160ms;
+  transition:
+    background-color var(--motion-hover) var(--motion-ease-standard),
+    color var(--motion-hover) var(--motion-ease-standard);
   white-space: nowrap;
 }
 [data-lv9-root] [data-lv9~="flip-icon-btn"]:hover {
@@ -977,9 +979,9 @@ html:root:is([data-theme-id="apple"], [data-theme-id="stardust"])
   background: var(--fill);
   color: var(--fg);
   transition:
-    background 160ms,
-    transform 160ms var(--spring),
-    box-shadow 160ms;
+    background var(--motion-swap),
+    transform var(--motion-swap) var(--spring),
+    box-shadow var(--motion-swap);
 }
 [data-lv9-root] [data-lv9~="rc-pill"]:hover {
   background: var(--fill-hover);
@@ -1016,8 +1018,8 @@ html:root:is([data-theme-id="apple"], [data-theme-id="stardust"])
   display: grid;
   grid-template-rows: 0fr;
   transition:
-    grid-template-rows calc(320ms * var(--motion-scale)) var(--spring),
-    margin-bottom calc(320ms * var(--motion-scale)) var(--spring);
+    grid-template-rows calc(var(--motion-expand) * var(--motion-scale)) var(--spring),
+    margin-bottom calc(var(--motion-expand) * var(--motion-scale)) var(--spring);
   margin-bottom: 0;
 }
 [data-lv9-root] [data-lv9~="rc-tray-shell"][data-lv9~="open"] {
@@ -1108,10 +1110,10 @@ html:root:is([data-theme-id="apple"], [data-theme-id="stardust"])
   background: var(--surface);
   border: 1px solid var(--line);
   transition:
-    transform 180ms var(--spring),
-    box-shadow 180ms,
-    background 160ms,
-    border-color 160ms;
+    transform var(--motion-exit) var(--spring),
+    box-shadow var(--motion-exit),
+    background var(--motion-swap),
+    border-color var(--motion-swap);
 }
 [data-lv9-root] [data-lv9~="rc-card"]:hover {
   transform: translateY(-1px);
@@ -1250,8 +1252,8 @@ html:root:is([data-theme-id="apple"], [data-theme-id="stardust"])
   color: var(--surface);
   white-space: nowrap;
   transition:
-    transform 160ms var(--spring),
-    opacity 150ms;
+    transform var(--motion-swap) var(--spring),
+    opacity var(--motion-swap);
 }
 [data-lv9-root] [data-lv9~="rc-btn-primary"] svg,
 [data-lv9-root] [data-lv9~="rc-btn-danger"] svg {
@@ -1279,8 +1281,8 @@ html:root:is([data-theme-id="apple"], [data-theme-id="stardust"])
   white-space: nowrap;
   box-shadow: 0 2px 10px var(--ac-glow);
   transition:
-    transform 160ms var(--spring),
-    filter 150ms;
+    transform var(--motion-swap) var(--spring),
+    filter var(--motion-swap);
 }
 [data-lv9-root] [data-lv9~="rc-btn-danger"]:hover {
   filter: brightness(1.06);
@@ -1384,7 +1386,7 @@ html:root:is([data-theme-id="apple"], [data-theme-id="stardust"])
   cursor: pointer;
 }
 [data-lv9-root] [data-lv9~="holo-card"][data-tilting] {
-  transition: transform 80ms ease-out;
+  transition: transform var(--motion-press) var(--motion-ease-standard);
 }
 [data-lv9-root] [data-lv9~="holo-card"][data-flipped] {
   transform: rotateY(180deg);
@@ -1496,8 +1498,8 @@ html:root:is([data-theme-id="apple"], [data-theme-id="stardust"])
   text-align: left;
   width: 100%;
   transition:
-    background 150ms,
-    transform 180ms var(--spring);
+    background var(--motion-swap),
+    transform var(--motion-exit) var(--spring);
 }
 [data-lv9-root] [data-lv9~="holo-rec-item"]:hover {
   background: var(--ac-soft);
@@ -1542,7 +1544,7 @@ html:root:is([data-theme-id="apple"], [data-theme-id="stardust"])
     0 0 0 0.5px var(--line);
   display: grid;
   place-items: center;
-  transition: transform 280ms var(--spring);
+  transition: transform var(--motion-expand) var(--spring);
 }
 [data-lv9-root] [data-lv9~="orbit-node"][data-lv9~="low"] {
   box-shadow: 0 0 0 1.5px var(--warn);
@@ -1695,7 +1697,7 @@ html:root:is([data-theme-id="apple"], [data-theme-id="stardust"])
   border-radius: 999px;
   transition:
     width 460ms var(--spring),
-    background-color 240ms ease;
+    background-color var(--motion-expand) var(--motion-ease-standard);
 }
 [data-lv9-root] [data-lv9~="v13-preview"] {
   position: absolute;
@@ -1755,12 +1757,13 @@ html:root:is([data-theme-id="apple"], [data-theme-id="stardust"])
 
 /* V13: the compass shares the compact card cell. */
 [data-lv9-root] [data-lv9~="limit-4grid"] [data-lv9~="compass-stage"] {
-  gap: 10px;
+  justify-content: center;
+  gap: 0;
   min-height: 0;
 }
 [data-lv9-root] [data-lv9~="limit-4grid"] [data-lv9~="compass-svg"] {
-  width: 76px;
-  height: 76px;
+  width: min(100%, 224px);
+  height: 134px;
 }
 [data-lv9-root] [data-lv9~="limit-4grid"] [data-lv9~="compass-title"] {
   font-size: 13.5px;
@@ -1798,8 +1801,8 @@ html:root:is([data-theme-id="apple"], [data-theme-id="stardust"])
 }
 [data-lv9-root] [data-limit-sortable] [data-lv9~="vessel-tilt"] {
   transition:
-    transform 280ms var(--spring),
-    filter 280ms var(--spring);
+    transform var(--motion-expand) var(--spring),
+    filter var(--motion-expand) var(--spring);
 }
 [data-lv9-root] [data-limit-sortable][data-dragging] [data-lv9~="vessel-tilt"] {
   transform: scale(1.035) rotate(-1.2deg);
@@ -1813,9 +1816,7 @@ html:root:is([data-theme-id="apple"], [data-theme-id="stardust"])
   position: relative;
 }
 [data-lv9-root] [data-lv9~="restore-order"] {
-  position: absolute;
-  top: 14px;
-  right: 16px;
+  order: 1;
   gap: 4px;
 }
 [data-lv9-root] [data-lv9~="restore-order"] svg {
@@ -1833,4 +1834,128 @@ html:root:is([data-theme-id="apple"], [data-theme-id="stardust"])
   [data-lv9-root] [data-limit-sortable] [data-lv9~="vessel-tilt"] {
     transition: none !important;
   }
+}
+
+[data-lv9-root] [data-lv9="quota-unavailable"] {
+  min-height: var(--lv9-card-h, 224px);
+  border-radius: 20px;
+}
+
+/* Keep the account list within reach without duplicating every card in the heading. */
+[data-lv9-root] [data-lv9~="risk-summary"] {
+  display: flex;
+  flex: 1 1 390px;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 10px;
+  min-width: 0;
+}
+[data-lv9-root] [data-lv9~="risk-eyebrow"] {
+  width: 100%;
+  font-size: 11.5px;
+}
+[data-lv9-root] [data-lv9~="risk-headline"] > svg {
+  color: var(--warn);
+}
+[data-lv9-root] [data-lv9~="risk-chip"] > span:first-child {
+  max-width: 12em;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+[data-lv9-root] [data-lv9~="next-reset"] {
+  display: grid;
+  text-align: start;
+  gap: 2px;
+  padding: 0 12px 0 20px;
+  max-width: 240px;
+  border-left: 1px solid var(--line);
+}
+[data-lv9-root] [data-lv9~="next-reset"] span {
+  color: var(--fg-2);
+  font-size: 11.5px;
+}
+[data-lv9-root] [data-lv9~="next-reset"] b {
+  font-weight: 630;
+  font-size: 12.5px;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+[data-lv9-root] [data-lv9~="next-reset"]:hover b {
+  color: var(--violet);
+}
+[data-lv9-root] [data-lv9~="account-jump"] {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 10px;
+  background: var(--fill);
+  border-radius: 9px;
+  font-size: 11.5px;
+  font-weight: 570;
+}
+[data-lv9-root] [data-lv9~="account-jump"]:hover {
+  background: var(--fill-hover);
+}
+[data-lv9-root] [data-lv9~="v13-verdict"][data-tone="ok"] {
+  color: var(--ok);
+}
+[data-lv9-root] [data-lv9~="v13-verdict"][data-tone]::before {
+  content: "";
+  display: inline-block;
+  margin-right: 5px;
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  vertical-align: middle;
+  background: currentColor;
+}
+[data-lv9-root] [data-lv9~="vessel-face"][data-lv9~="compass-glass"]:not([data-lv9~="back"]) {
+  background: radial-gradient(ellipse at center, var(--violet-bg), var(--surface) 83%);
+  border-color: var(--hair);
+}
+[data-lv9-root] [data-lv9~="compass-heading"] {
+  font-size: 13.5px;
+  color: var(--violet);
+  font-weight: 660;
+}
+[data-lv9-root] [data-lv9~="compass-info"] {
+  color: var(--fg-2);
+}
+[data-lv9-root] [data-lv9~="compass-info"][aria-expanded="true"] {
+  color: var(--violet);
+}
+[data-lv9-root] [data-lv9~="compass-stage"][data-status] svg {
+  display: none;
+}
+[data-lv9-root] [data-lv9~="compass-backups"] {
+  display: flex;
+  align-self: center;
+  align-items: center;
+  gap: 3px;
+  font-size: 12px;
+  font-weight: 590;
+  padding: 3px 8px;
+  border-radius: 7px;
+}
+[data-lv9-root] [data-lv9~="compass-backups"]:hover {
+  background: var(--fill);
+}
+[data-lv9-root] [data-usage-star] {
+  filter: drop-shadow(0 3px 7px #7047d848);
+}
+[data-lv9-root] [data-compass-node] circle {
+  transition: r var(--motion-swap) var(--spring);
+}
+[data-lv9-root] [data-compass-node]:hover circle:last-child {
+  r: 7px;
+}
+[data-lv9-root] [data-lv9~="gantt-wrap"] [data-lv9~="sub"] {
+  margin-left: auto;
+}
+[data-lv9-root] [data-lv9~="gantt-readout"] {
+  min-height: 0;
+  margin: 0;
+  font-size: 11.5px;
 }

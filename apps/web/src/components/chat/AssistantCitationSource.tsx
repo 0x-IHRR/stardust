@@ -9,6 +9,7 @@ import {
 import { m } from "~/i18n/messages";
 import { toastManager } from "../ui/toast";
 import { observeResize } from "~/lib/observeResize";
+import { MOTION } from "../../lib/workbenchMotion";
 
 const CITATION_PULSE_DURATION_MS = 650;
 const CITATION_HIGHLIGHT_HOLD_MS = 1575;
@@ -273,7 +274,7 @@ function observeAssistantCitationSource({
               { offset: holdEnd, [CITATION_HIGHLIGHT_OPACITY]: CITATION_HIGHLIGHT_PEAK },
               { offset: 1, [CITATION_HIGHLIGHT_OPACITY]: 0 },
             ],
-        { duration: CITATION_HIGHLIGHT_TOTAL_MS, easing: "ease-in-out" },
+        { duration: CITATION_HIGHLIGHT_TOTAL_MS, easing: MOTION.ease.standard },
       );
       pulseAnimation.id = "t3-assistant-citation-pulse";
       pulseAnimation.currentTime = Math.max(0, performance.now() - pulse.startedAt);

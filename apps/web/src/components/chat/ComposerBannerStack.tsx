@@ -1,5 +1,5 @@
 import { useGT } from "gt-react";
-import { InfoIcon } from "lucide-react";
+import { InfoIcon } from "~/components/stardust-icons";
 import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
 
 import { Button } from "../ui/button";
@@ -47,7 +47,7 @@ export function ComposerFloatAnchor({
 }
 
 const FADE_IN =
-  "transition-opacity duration-150 ease-out starting:opacity-0 motion-reduce:transition-none";
+  "transition-opacity duration-(--motion-swap) ease-standard starting:opacity-0 motion-reduce:transition-none";
 
 /**
  * Notices about sending from this composer, each its own attached card. Consecutive cards join

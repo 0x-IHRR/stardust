@@ -83,6 +83,8 @@ import * as DesktopWslBackend from "./wsl/DesktopWslBackend.ts";
 import * as DesktopWslEnvironment from "./wsl/DesktopWslEnvironment.ts";
 import * as DesktopWslServerTree from "./wsl/DesktopWslServerTree.ts";
 
+declare const __STARDUST_DESKTOP_BETA__: boolean;
+
 if (process.argv.includes("--version")) {
   try {
     NodeFS.writeSync(process.stdout.fd, `${Electron.app.getVersion()}\n`);
@@ -94,12 +96,21 @@ if (process.argv.includes("--version")) {
 
 const layerDesktopEnvironment = Layer.unwrap(
   Effect.gen(function* () {
-    const metadata = yield* Effect.service(ElectronApp.ElectronApp).pipe(
-      Effect.flatMap((app) => app.metadata),
-    );
+    const app = yield* ElectronApp.ElectronApp;
+    const metadata = yield* app.metadata;
     const platform = yield* HostProcess.Platform;
     const processArch = yield* HostProcess.Architecture;
+    const stardustBeta =
+      typeof __STARDUST_DESKTOP_BETA__ !== "undefined" &&
+      __STARDUST_DESKTOP_BETA__ &&
+      platform === "darwin" &&
+      metadata.isPackaged;
+    const languages = stardustBeta ? yield* app.preferredSystemLanguages : [];
+    const betaDisplayName = /^zh(?:[-_]|$)/i.test(languages[0] ?? "")
+      ? "星尘测试版"
+      : "Stardust Beta";
     return DesktopEnvironment.layer({
+      ...(stardustBeta ? { betaDisplayName } : {}),
       dirname: __dirname,
       homeDirectory: NodeOS.homedir(),
       platform,

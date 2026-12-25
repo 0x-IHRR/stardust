@@ -1,4 +1,4 @@
-import { FileIcon } from "lucide-react";
+import { FileIcon } from "~/components/stardust-icons";
 import { describe, expect, it } from "vite-plus/test";
 
 import "~/index.css";

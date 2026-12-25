@@ -1,3 +1,4 @@
+import { readUiLocale, uiText as copy } from "~/i18n";
 import { useUiText } from "~/i18n/useUiText";
 
 import {
@@ -9,7 +10,7 @@ import {
 import type { ProviderOptionDescriptor, RuntimeMode } from "@t3tools/contracts";
 import type { EffortDisplay } from "@t3tools/contracts/settings";
 import { getProviderOptionCurrentLabel } from "@t3tools/shared/model";
-import { CheckIcon, GaugeIcon, ChevronRightIcon, WorkflowIcon } from "lucide-react";
+import { CheckIcon, GaugeIcon, ChevronRightIcon, WorkflowIcon } from "~/components/stardust-icons";
 import {
   type ComponentProps,
   type KeyboardEvent,
@@ -143,7 +144,7 @@ export function describeComposerEffort(
   effortDisplay: EffortDisplay,
   size: ComposerControlSize,
   compactTrack = false,
-): { suffix: ReactNode; detail: string | null; level?: number } {
+): { suffix: ReactNode; detail: string | null; level?: number; fast?: boolean } {
   if (!traits) return { suffix: null, detail: null };
   const visibility = getTraitsSectionVisibility(traits);
   if (!visibility.hasAnyControls) return { suffix: null, detail: null };
@@ -224,6 +225,7 @@ export function describeComposerEffort(
     return { suffix: null, detail: display.label };
   return {
     detail: display.label,
+    fast,
     ...(level === undefined ? {} : { level }),
     suffix: (
       <span
@@ -620,8 +622,9 @@ export function ComposerEffortColumn(props: { traits: TraitsSelectionInput | nul
   );
 }
 
+/** A segment; the selected one is the white raised style (DESIGN.md), never a dark block. */
 const FOOTER_SEGMENT =
-  "flex h-6 cursor-pointer items-center justify-center gap-1 px-2 text-muted-foreground text-xs outline-none first:rounded-l-md last:rounded-r-md hover:text-foreground data-checked:bg-input/72 data-checked:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset";
+  "flex h-6 cursor-pointer items-center justify-center gap-1 rounded-md px-2 text-muted-foreground text-xs outline-none hover:text-foreground data-checked:bg-white data-checked:font-semibold data-checked:text-foreground data-checked:shadow-[0_1px_2px_rgb(15_23_42/10%)] dark:data-checked:bg-white/15 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset";
 
 function SpeedSegment(props: {
   checked: boolean;
@@ -629,7 +632,10 @@ function SpeedSegment(props: {
   description?: string | undefined;
   onPick: () => void;
 }) {
+  const fast = props.label === "Fast" || props.label === "Ultrafast";
+  const localized = fast || props.label === "Standard" ? copy(props.label) : props.label;
   const buttonProps = {
+    "data-speed-fast": fast || undefined,
     type: "button",
     role: "radio",
     "aria-checked": props.checked,
@@ -639,10 +645,8 @@ function SpeedSegment(props: {
   } as const;
   const content = (
     <>
-      {props.label === "Fast" || props.label === "Ultrafast" ? (
-        <FastBolt ultra={props.label === "Ultrafast"} />
-      ) : null}
-      {props.label}
+      {fast ? <FastBolt ultra={props.label === "Ultrafast"} /> : null}
+      {localized}
     </>
   );
   if (!props.description) return <button {...buttonProps}>{content}</button>;
@@ -664,7 +668,9 @@ function SpeedControl(props: { traits: TraitsSelectionInput }) {
     <div
       role="radiogroup"
       aria-label={speedSelect?.label ?? fastToggle?.label}
-      className="flex rounded-lg bg-input/40 p-0.5"
+      data-picker-speed=""
+      data-v9-segments=""
+      className="flex rounded-lg bg-[rgb(120_120_128/10%)] p-0.5"
     >
       {speedSelect
         ? selectableProviderOptionChoices(speedSelect).map((option) => (
@@ -696,7 +702,7 @@ function UltracodeControl(props: { traits: TraitsSelectionInput }) {
   if (traits.modelIsUnavailable || !ultracodeToggle) return null;
   const on = ultracodeToggle.currentValue === true;
   return (
-    <div className="flex rounded-lg bg-input/40 p-0.5">
+    <div data-v9-segments="" className="flex rounded-lg bg-[rgb(120_120_128/10%)] p-0.5">
       <button
         type="button"
         aria-pressed={on}
@@ -798,7 +804,7 @@ function InlinePermissions(props: {
   if (visibleOptions.length === 0) return null;
   return (
     <div data-v9-perm-row>
-      <span data-v9-perm-label>{uiText("Access (default stays out of the footer)")}</span>
+      <span data-v9-perm-label>{uiText("Permissions")}</span>
       <div
         ref={segRef}
         role="radiogroup"
@@ -816,6 +822,7 @@ function InlinePermissions(props: {
               type="button"
               role="radio"
               aria-checked={checked}
+              aria-label={uiText(option.label)}
               disabled={disabled}
               data-cosmic-chip-on={checked || undefined}
               data-composer-permission-option={option.mode}
@@ -844,7 +851,18 @@ function InlinePermissions(props: {
                 );
               }}
             >
-              {uiText(option.label)}
+              {readUiLocale() === "zh-CN" && option.mode === "full-access" ? (
+                <>
+                  <span data-permission-short="">{copy("Full access (short)")}</span>
+                  <span data-permission-detail="">{copy("Full access")}</span>
+                </>
+              ) : readUiLocale() === "zh-CN" && option.mode === "approval-required" ? (
+                copy("Ask")
+              ) : readUiLocale() === "zh-CN" && option.mode === "auto" ? (
+                copy("Auto")
+              ) : (
+                uiText(option.label)
+              )}
             </HintButton>
           );
         })}
@@ -862,18 +880,20 @@ export function ComposerPickerFooter(props: {
 }) {
   useProviderRuntimeModeLimits(use(RuntimeModeLimitsTargetContext), "picker");
   return (
-    <div className="flex flex-col">
-      {props.traits ? (
-        <div className="mt-2 flex flex-wrap items-center gap-2 empty:hidden">
-          <SpeedControl traits={props.traits} />
-          <UltracodeControl traits={props.traits} />
-        </div>
-      ) : null}
-      <InlinePermissions
-        runtimeMode={props.runtimeMode}
-        options={props.runtimeModeOptions}
-        onChange={props.onRuntimeModeChange}
-      />
+    <div data-picker-footer="">
+      <div data-picker-speed-access="" data-compact={readUiLocale() === "zh-CN" || undefined}>
+        {props.traits ? <SpeedControl traits={props.traits} /> : null}
+        <InlinePermissions
+          runtimeMode={props.runtimeMode}
+          options={props.runtimeModeOptions}
+          onChange={props.onRuntimeModeChange}
+        />
+      </div>
+      <div data-picker-fast-cost="" role="status">
+        <FastBolt ultra={false} />
+        {copy("Fast mode uses more quota")}
+      </div>
+      {props.traits ? <UltracodeControl traits={props.traits} /> : null}
     </div>
   );
 }

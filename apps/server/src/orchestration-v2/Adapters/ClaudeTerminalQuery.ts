@@ -29,6 +29,7 @@ import type {
 import * as PtyAdapter from "@t3tools/shared/PtyAdapter";
 import type { PtyProcess, PtySpawnInput } from "@t3tools/shared/PtyAdapter";
 import * as Effect from "effect/Effect";
+import * as Schema from "effect/Schema";
 
 import { T3_CODE_COMPACT_INSTRUCTIONS } from "@t3tools/provider-core/server/orchestrationInstructions";
 import { isolateClaudeTerminalOptions } from "./ClaudeTerminalIsolation.ts";
@@ -60,6 +61,8 @@ import {
   promptMatchKey,
   promptText,
   sdkMessageFromTranscriptEntry,
+  needsFolderTrust,
+  workspaceTrustKey,
   startupDialogKey,
   stripTerminalEscapes,
   submittedPromptText,
@@ -75,6 +78,28 @@ const TERMINAL_COLS = 160;
 const TERMINAL_ROWS = 48;
 const POLL_INTERVAL_MS = 100;
 const STARTUP_TIMEOUT_MS = 90_000;
+
+class ClaudeTerminalStartupTimeout extends Schema.TaggedError<ClaudeTerminalStartupTimeout>()(
+  "ClaudeTerminalStartupTimeout",
+  {},
+) {
+  override get message(): string {
+    return `Claude Code 启动超时（${STARTUP_TIMEOUT_MS / 1000} 秒），未收到会话就绪通知。请检查终端启动提示和本地连接。`;
+  }
+}
+
+export const isClaudeTerminalStartupTimeout = Schema.is(ClaudeTerminalStartupTimeout);
+
+class ClaudeFolderTrustRequired extends Schema.TaggedError<ClaudeFolderTrustRequired>()(
+  "ClaudeFolderTrustRequired",
+  {},
+) {
+  override get message(): string {
+    return "Claude 需要确认项目目录。请先在 Claude 中核对并信任该目录，再继续任务。";
+  }
+}
+export const isClaudeFolderTrustRequired = Schema.is(ClaudeFolderTrustRequired);
+
 const RESUME_TRANSCRIPT_TAIL_BYTES = 64 * 1024;
 const SUBMIT_TIMEOUT_MS = 10_000;
 /** How long a busy terminal may take to report a prompt before T3 gives up on it. */
@@ -648,20 +673,93 @@ class ClaudeTerminalQuery implements ClaudeTerminalQueryRuntime {
     await this.#waitForStartup();
   }
 
+  async #confirmWorkspace() {
+    const cwd = this.#options.cwd;
+    const child = this.#process;
+    if (!cwd || !child || !workspaceTrustKey(this.#screen, cwd))
+      throw new ClaudeFolderTrustRequired();
+    const identity = NodeFS.statSync(cwd);
+    const question = "是否允许 Claude 信任此项目目录？ " + cwd;
+    const consent = "信任此目录";
+    const reply = await this.#decidePermission(
+      {
+        tool_name: "AskUserQuestion",
+        tool_use_id: "workspace-" + NodeCrypto.randomUUID(),
+        tool_input: {
+          questions: [
+            {
+              header: "目录信任",
+              question,
+              multiSelect: false,
+              options: [
+                { label: "暂不信任", description: "停止本次启动，不更改权限。" },
+                {
+                  label: consent,
+                  description: "Claude 会记住此目录，项目配置和钩子可以运行。请先核对路径。",
+                },
+              ],
+            },
+          ],
+        },
+      },
+      this.#abort.signal,
+    );
+    const answers = reply.behavior === "allow" ? reply.updatedInput?.answers : undefined;
+    if (!answers || typeof answers !== "object" || Reflect.get(answers, question) !== consent)
+      throw new ClaudeFolderTrustRequired();
+    const next = () => {
+      const current = NodeFS.statSync(cwd, { throwIfNoEntry: false });
+      if (
+        this.#closed ||
+        this.#abort.signal.aborted ||
+        this.#exitCode !== undefined ||
+        this.#process !== child ||
+        this.#sessionStart ||
+        current?.ino !== identity.ino ||
+        current.dev !== identity.dev ||
+        !current.isDirectory()
+      )
+        throw new ClaudeFolderTrustRequired();
+      return workspaceTrustKey(this.#screen, cwd);
+    };
+    if (next() === "down") {
+      const mark = this.#screenTotal;
+      child.write("\x1b[B");
+      await this.#waitFor("the workspace selection", 5000, () =>
+        this.#screenTotal > mark && next() === "enter" ? true : undefined,
+      ).catch(() => {
+        throw new ClaudeFolderTrustRequired();
+      });
+    }
+    if (next() !== "enter") throw new ClaudeFolderTrustRequired();
+    child.write("\r");
+  }
+
   async #waitForStartup() {
     let lastKeyAt = 0;
-    const started = await this.#waitFor("Claude to start", STARTUP_TIMEOUT_MS, () => {
-      const now = Date.now();
-      // Answer a dialog only once it has finished drawing.
-      if (now - lastKeyAt > 1_000 && now - this.#lastOutputAt > 400) {
-        const key = startupDialogKey(this.#screen.slice(-4_000));
-        if (key) {
-          lastKeyAt = now;
-          this.#process?.write(key === "down" ? "\x1b[B" : "\r");
+    // Human decision time is separate from waiting for the startup hook.
+    const wait = (confirmed: boolean) =>
+      this.#waitFor<HookInput | "trust">("Claude to start", STARTUP_TIMEOUT_MS, () => {
+        if (this.#sessionStart) return this.#sessionStart;
+        const now = Date.now();
+        if (now - lastKeyAt > 1_000 && now - this.#lastOutputAt > 400) {
+          const screen = this.#screen.slice(-4_000);
+          if (needsFolderTrust(screen)) return confirmed ? undefined : "trust";
+          const key = startupDialogKey(screen);
+          if (key) {
+            lastKeyAt = now;
+            this.#process?.write(key === "down" ? "\x1b[B" : "\r");
+          }
         }
-      }
-      return this.#sessionStart;
-    });
+        return undefined;
+      });
+    let started = await wait(false);
+    if (started === "trust") {
+      await this.#confirmWorkspace();
+      lastKeyAt = Date.now();
+      started = await wait(true);
+      if (started === "trust") throw new ClaudeFolderTrustRequired();
+    }
     if (this.#nativeResumePending) {
       throw new Error(
         "Claude already finished the last recorded turn. Send a follow-up message to continue.",
@@ -1126,7 +1224,7 @@ class ClaudeTerminalQuery implements ClaudeTerminalQueryRuntime {
           stripTerminalEscapes(this.#screen.slice(-2_000)).includes("UserPromptSubmit hooks");
         // While the terminal shows signs of working on it, the prompt is not given up on.
         if (accepting) {
-          if (Date.now() > deadline + SUBMIT_BUSY_GRACE_MS) return this.#giveUpOn(pending);
+          if (Date.now() > deadline + SUBMIT_BUSY_GRACE_MS) return this.#giveUpOn(pending, true);
           continue;
         }
         if (Date.now() > deadline) return this.#giveUpOn(pending);
@@ -1149,12 +1247,18 @@ class ClaudeTerminalQuery implements ClaudeTerminalQueryRuntime {
   }
 
   /** A prompt Claude never took fails alone; the session and the prompts behind it go on. */
-  #giveUpOn(pending: PendingPrompt) {
+  #giveUpOn(pending: PendingPrompt, submissionInProgress = false) {
     const index = this.#pending.indexOf(pending);
     if (index < 0) return;
+    // A busy submit hook or an unreadable transcript leaves delivery uncertain.
+    const promptDropped =
+      !submissionInProgress &&
+      this.#transcript !== undefined &&
+      this.#pumpFailingSince === 0 &&
+      !stripTerminalEscapes(this.#screen.slice(-2_000)).includes("UserPromptSubmit hooks");
     this.#pending.splice(index, 1);
     this.#clearInput(pending.text);
-    this.#cancelPrompt(pending.uuid);
+    this.#cancelPrompt(pending.uuid, promptDropped);
   }
 
   /**
@@ -1379,7 +1483,7 @@ class ClaudeTerminalQuery implements ClaudeTerminalQueryRuntime {
       });
   }
 
-  #finishTurn(turn: Turn, outcome: "completed" | "cancelled") {
+  #finishTurn(turn: Turn, outcome: "completed" | "cancelled", promptDropped = false) {
     if (this.#turn !== turn) return;
     this.#turn = undefined;
     this.#turnEndedAt = Date.now();
@@ -1388,7 +1492,10 @@ class ClaudeTerminalQuery implements ClaudeTerminalQueryRuntime {
       this.#compacting = false;
       this.#emitSystem({ subtype: "status", status: null });
     }
-    this.#emit(this.#resultMessage(turn, outcome));
+    this.#emit({
+      ...this.#resultMessage(turn, outcome),
+      ...(promptDropped ? { prompt_dropped: true } : {}),
+    });
     for (const uuid of turn.echo) this.#emitLifecycle(uuid, outcome);
     if (this.#command && turn.echo.includes(this.#command.prompt.uuid)) {
       const command = this.#command;
@@ -2298,7 +2405,10 @@ class ClaudeTerminalQuery implements ClaudeTerminalQueryRuntime {
   #fail(error: unknown) {
     if (this.#closed) return;
     const detail = error instanceof Error ? error.message : String(error);
-    this.#failure = new Error(`${detail}\n${this.#screenTail()}`, { cause: error });
+    this.#failure =
+      isClaudeTerminalStartupTimeout(error) || isClaudeFolderTrustRequired(error)
+        ? error
+        : new Error(`${detail}\n${this.#screenTail()}`, { cause: error });
     this.#outboxWaiter?.();
     this.close();
   }
@@ -2340,6 +2450,7 @@ class ClaudeTerminalQuery implements ClaudeTerminalQueryRuntime {
       if (value !== undefined) return value;
       await sleep(POLL_INTERVAL_MS);
     }
+    if (label === "Claude to start") throw new ClaudeTerminalStartupTimeout();
     throw new Error(`Timed out waiting for ${label}.\n${this.#screenTail()}`);
   }
 
@@ -2576,14 +2687,14 @@ class ClaudeTerminalQuery implements ClaudeTerminalQueryRuntime {
   }
 
   /** Ends a prompt that will never run, with a cancelled result when no turn can carry it. */
-  #cancelPrompt(uuid: string) {
+  #cancelPrompt(uuid: string, promptDropped = false) {
     // A turn Claude started meanwhile keeps running; the prompt only ends its lifecycle.
     if (this.#turn) {
       this.#emitLifecycle(uuid, "cancelled");
       return;
     }
     const cancelled = this.#startTurn({ echo: [uuid], origin: undefined, command: true });
-    this.#finishTurn(cancelled, "cancelled");
+    this.#finishTurn(cancelled, "cancelled", promptDropped);
   }
 
   /** A slash command whose prompt was cancelled gets no turn; its waiter would never return. */

@@ -1,3 +1,5 @@
+import { ToolStore } from "../organization/OrganizationStore.ts";
+import { deliverySession } from "../organization/OrganizationRuntime.ts";
 import { AgentScope } from "@t3tools/shared/AgentScope";
 import * as KeyedLock from "@t3tools/shared/KeyedLock";
 import { resolveProjectSettings } from "@t3tools/shared/projectSettings";
@@ -475,6 +477,7 @@ export const layerWithOptions = (
     Effect.gen(function* () {
       const registry = yield* ProviderAdapterRegistry.ProviderAdapterRegistryV2;
       const fileSystem = yield* FileSystem.FileSystem;
+      const organization = yield* ToolStore;
       const mcpSessionRegistry = yield* McpSessionRegistry.McpSessionRegistry;
       const mcpSessions = yield* McpProviderSessions.McpProviderSessions;
       /** Unreadable settings must preserve explicit browser-access opt-outs. */
@@ -645,6 +648,10 @@ export const layerWithOptions = (
                   Effect.map((thread) => thread.lineage.relationshipToParent === "subagent"),
                   Effect.orElseSucceed(() => false),
                 );
+                const delivery = subagent
+                  ? undefined
+                  : yield* deliverySession(organization, threadId, providerInstanceId);
+                const localReceiptModel = delivery?.localReceiptModel;
                 const existing = yield* mcpSessions.read(threadId);
                 if (existing !== undefined) {
                   // Reserve before async validation so release cannot revoke between validation and reservation.
@@ -662,6 +669,8 @@ export const layerWithOptions = (
                     );
                   if (
                     resolved !== undefined &&
+                    existing.localReceiptModel === localReceiptModel &&
+                    resolved.deliveryScope === delivery?.deliveryScope &&
                     resolved.thread.threadId === threadId &&
                     resolved.thread.providerInstanceId === providerInstanceId &&
                     resolved.capabilities.has("preview") === browserToolsAvailable &&
@@ -682,10 +691,12 @@ export const layerWithOptions = (
                   providerInstanceId,
                   browserToolsAvailable,
                   capabilities,
+                  ...(delivery ? { deliveryScope: delivery.deliveryScope } : {}),
                   subagent,
                 });
                 yield* mcpSessions.set({
                   ...credential.config,
+                  ...(localReceiptModel ? { localReceiptModel } : {}),
                   hasPendingWake: projectionStore
                     .getThreadRecords(threadId, ["runs", "subagents"])
                     .pipe(

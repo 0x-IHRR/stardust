@@ -20,7 +20,7 @@ import {
   FolderIcon,
   FolderPlusIcon,
   SearchIcon,
-} from "lucide-react";
+} from "~/components/stardust-icons";
 import type { ReactNode } from "react";
 import { useEffect, useState } from "react";
 import { openCommandPalette } from "../../commandPaletteBus";

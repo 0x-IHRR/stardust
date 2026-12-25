@@ -1,15 +1,19 @@
-// @effect-diagnostics nodeBuiltinImport:off - only node:perf_hooks exposes the event loop delay histogram, and node:os the load average.
+// @effect-diagnostics nodeBuiltinImport:off - Node exposes the loop histogram and load average; Darwin sleep timestamps come from sysctl.
+import * as NodeChildProcess from "node:child_process";
 import * as NodeOS from "node:os";
 import * as NodePerfHooks from "node:perf_hooks";
 
 import type { ServerEventLoopStall } from "@t3tools/contracts";
-import { RotatingFileSink, RotatingFileSinkError } from "@t3tools/shared/logging";
+import * as HostProcess from "@t3tools/shared/HostProcess";
+import { makeAsyncRotatingFileSink } from "@t3tools/shared/logging";
+import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Metric from "effect/Metric";
 import * as Path from "effect/Path";
+import * as Queue from "effect/Queue";
 import * as Ref from "effect/Ref";
 import * as Schema from "effect/Schema";
 import type * as Scope from "effect/Scope";
@@ -55,6 +59,7 @@ export interface EventLoopReadings {
   readonly heapUsedBytes: number;
   /** Wall time the readings cover. */
   readonly elapsedMs: number;
+  readonly sampledAtUnixMs: number;
   /** One-minute load average, undefined on Windows. */
   readonly loadAverage: number | undefined;
   readonly cpuCount: number;
@@ -62,6 +67,7 @@ export interface EventLoopReadings {
 
 // Node skips the first gap after a reset, so a stall right at a sample boundary can be missed.
 const makeNodeSampler = Effect.gen(function* () {
+  const clock = yield* Clock.Clock;
   const histogram = yield* Effect.acquireRelease(
     Effect.sync(() => {
       const histogram = NodePerfHooks.monitorEventLoopDelay({ resolution: RESOLUTION_MS });
@@ -95,6 +101,7 @@ const makeNodeSampler = Effect.gen(function* () {
       rssBytes: memory.rss,
       heapUsedBytes: memory.heapUsed,
       elapsedMs: nextSampledAt - sampledAt,
+      sampledAtUnixMs: clock.currentTimeMillisUnsafe(),
       // Windows has no load average and reports 0, which a running process never sees elsewhere.
       loadAverage: NodeOS.loadavg()[0] || undefined,
       cpuCount: NodeOS.availableParallelism(),
@@ -107,23 +114,64 @@ const makeNodeSampler = Effect.gen(function* () {
   });
 });
 
-export const stallMs = ({ delayMaxNs, activeMs }: EventLoopReadings) => {
-  const delayMs = Math.round(delayMaxNs / 1e6) - RESOLUTION_MS;
-  // libuv clocks run during macOS/Windows sleep; idle poll time distinguishes it from stalls.
-  if (delayMs <= STALL_THRESHOLD_MS || activeMs < delayMs) return undefined;
-  return delayMs;
+interface MacSleep {
+  readonly startedAtMs: number;
+  readonly endedAtMs: number;
+}
+
+const readLatestMacSleep = Effect.promise(
+  (signal) =>
+    new Promise<MacSleep | undefined>((resolve) => {
+      NodeChildProcess.execFile(
+        "/usr/sbin/sysctl",
+        ["-n", "kern.sleeptime", "kern.waketime"],
+        { signal, timeout: 1_000, maxBuffer: 4_096 },
+        (error, stdout) => {
+          if (error) return resolve(undefined);
+          const [startedAtMs, endedAtMs] = Array.from(
+            stdout.matchAll(/^\{ sec = (\d+), usec = (\d+) \}/gm),
+            ([, seconds, micros]) => Number(seconds) * 1_000 + Number(micros) / 1_000,
+          );
+          resolve(
+            startedAtMs !== undefined && endedAtMs !== undefined && endedAtMs > startedAtMs
+              ? { startedAtMs, endedAtMs }
+              : undefined,
+          );
+        },
+      );
+    }),
+);
+
+const measuredDelayMs = ({ delayMaxNs }: EventLoopReadings) =>
+  Math.max(0, Math.round(delayMaxNs / 1e6) - RESOLUTION_MS);
+
+const awakeDelayMs = (readings: EventLoopReadings, sleep?: MacSleep) => {
+  const delayMs = measuredDelayMs(readings);
+  if (!sleep) return delayMs;
+  const { sampledAtUnixMs, elapsedMs } = readings;
+  const asleepMs = Math.max(
+    0,
+    Math.min(sampledAtUnixMs, sleep.endedAtMs) -
+      Math.max(sampledAtUnixMs - elapsedMs, sleep.startedAtMs),
+  );
+  // The histogram reports the largest gap, so the awake portion is a lower bound.
+  return Math.max(0, delayMs - Math.round(asleepMs));
+};
+
+export const stallMs = (readings: EventLoopReadings, sleep?: MacSleep) => {
+  // Sleep can begin outside the idle poll, in which case libuv counts it as active.
+  if (readings.activeMs < measuredDelayMs(readings)) return undefined;
+  const delayMs = awakeDelayMs(readings, sleep);
+  return delayMs > STALL_THRESHOLD_MS ? delayMs : undefined;
 };
 
 // Untraced: it runs inside every 30-second tick, which already has the monitor's own span.
-const recordGauges = Effect.fnUntraced(function* (readings: EventLoopReadings) {
+const recordGauges = Effect.fnUntraced(function* (readings: EventLoopReadings, delayMs: number) {
   const cpuMs = (readings.usage.userCPUTime + readings.usage.systemCPUTime) / 1000;
   yield* Metric.update(Metrics.serverResidentBytes, readings.rssBytes);
   yield* Metric.update(Metrics.serverHeapUsedBytes, readings.heapUsedBytes);
   yield* Metric.update(Metrics.serverEventLoopUtilization, readings.utilization);
-  yield* Metric.update(
-    Metrics.serverEventLoopDelayMax,
-    Math.max(0, Math.round(readings.delayMaxNs / 1e6) - RESOLUTION_MS),
-  );
+  yield* Metric.update(Metrics.serverEventLoopDelayMax, delayMs);
   if (readings.elapsedMs > 0) {
     yield* Metric.update(Metrics.serverCpuUtilization, cpuMs / readings.elapsedMs);
   }
@@ -143,6 +191,7 @@ const layerWith = (
   Layer.effect(
     EventLoopMonitor,
     Effect.gen(function* () {
+      const platform = yield* HostProcess.Platform;
       const sample = yield* makeSampler;
       // Clients sample on connect as well as the timer, and the sampler resets shared state.
       const sampling = yield* Semaphore.make(1);
@@ -150,20 +199,10 @@ const layerWith = (
       const latestNoticeableStall = yield* Ref.make<
         { readonly stall: ServerEventLoopStall; readonly detectedAtMs: number } | undefined
       >(undefined);
-      const stallSink = yield* Effect.try({
-        try: () =>
-          new RotatingFileSink({
-            filePath: stallLog.filePath,
-            maxBytes: stallLog.maxBytes,
-            maxFiles: 1,
-            throwOnError: true,
-          }),
-        catch: (cause) =>
-          new RotatingFileSinkError({
-            operation: "initialize",
-            filePath: stallLog.filePath,
-            cause,
-          }),
+      const stallSink = yield* makeAsyncRotatingFileSink({
+        filePath: stallLog.filePath,
+        maxBytes: stallLog.maxBytes,
+        maxFiles: 1,
       }).pipe(
         Effect.catch(() =>
           Effect.logWarning("event loop stall log unavailable", {
@@ -171,10 +210,27 @@ const layerWith = (
           }).pipe(Effect.as(undefined)),
         ),
       );
+      const stallLines = yield* Queue.sliding<string>(16);
+      if (stallSink !== undefined) {
+        yield* Queue.take(stallLines).pipe(
+          Effect.flatMap(stallSink.write),
+          Effect.catch(() =>
+            Effect.logWarning("event loop stall log write failed", {
+              filePath: stallLog.filePath,
+            }),
+          ),
+          Effect.forever,
+          Effect.forkScoped,
+        );
+      }
       const tick = Effect.gen(function* () {
         const readings = yield* sample;
-        yield* recordGauges(readings);
-        const delayMaxMs = stallMs(readings);
+        const sleep =
+          platform === "darwin" && measuredDelayMs(readings) > STALL_THRESHOLD_MS
+            ? yield* readLatestMacSleep
+            : undefined;
+        yield* recordGauges(readings, awakeDelayMs(readings, sleep));
+        const delayMaxMs = stallMs(readings, sleep);
         if (delayMaxMs === undefined) return;
         const { utilization, usage, rssBytes, loadAverage, cpuCount } = readings;
         const now = yield* DateTime.now;
@@ -207,17 +263,7 @@ const layerWith = (
         );
         if (stallSink !== undefined) {
           yield* encodeStallLine({ time: detectedAt, ...attributes }).pipe(
-            Effect.flatMap((line) =>
-              Effect.try({
-                try: () => stallSink.write(`${line}\n`),
-                catch: (cause) =>
-                  new RotatingFileSinkError({
-                    operation: "write",
-                    filePath: stallLog.filePath,
-                    cause,
-                  }),
-              }),
-            ),
+            Effect.flatMap((line) => Queue.offer(stallLines, `${line}\n`)),
             Effect.catch(() =>
               Effect.logWarning("event loop stall log write failed", {
                 filePath: stallLog.filePath,

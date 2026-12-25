@@ -1,5 +1,6 @@
 import { GTProvider } from "gt-react";
 import "~/index.css";
+import appleThemeCss from "~/themes/apple.css?inline";
 import zh from "../../i18n/translations/zh.json";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { render, stubGlobal } from "../../../test/render";
@@ -123,7 +124,12 @@ function setup() {
     command.mockReset().mockResolvedValue({ _tag: "Success" });
   return { storage, [Symbol.dispose]: () => local[Symbol.dispose]() };
 }
-const probe = (projection = fixture(), canCompact = true, enabled = false) => (
+const probe = (
+  projection = fixture(),
+  canCompact = true,
+  enabled = false,
+  botPrimaryConversation = false,
+) => (
   <GTProvider locale="zh" translations={{ zh, en: {} } as never}>
     <ContextHandoffNotice
       environmentId={env}
@@ -131,11 +137,68 @@ const probe = (projection = fixture(), canCompact = true, enabled = false) => (
       projection={projection}
       cwd="/fictional"
       enabled={enabled}
+      botPrimaryConversation={botPrimaryConversation}
       disabled={false}
       onCompact={canCompact ? test.compact : undefined}
     />
   </GTProvider>
 );
+it("offers only current-conversation compaction for Bot primary conversations", async () => {
+  using state = setup();
+  const projection = {
+    ...fixture(),
+    runs: [],
+    turnItems: [],
+    providerTurns: [
+      { providerThreadId: "provider", tokenUsage: { usedTokens: 80_000, maxTokens: 100_000 } },
+    ],
+  } as unknown as OrchestrationV2ThreadProjection;
+  state.storage.set(
+    `t3-context-handoff:${env}:${shell.id}`,
+    JSON.stringify({ requestMessageId: "old-request", preparedNextThreadId: "old-continuation" }),
+  );
+  test.shells.push({ ...shell, id: "old-continuation", continuedFromThreadId: shell.id });
+
+  await using screen = await render(probe(projection, true, true, true));
+  await expect
+    .element(screen.getByRole("button", { name: "上下文占用 80%" }))
+    .toHaveAttribute("data-context-handoff", "strong");
+  const compact = screen.getByRole("button", { name: "压缩此对话" });
+  await expect.element(compact).toBeEnabled();
+  await expect.element(screen.getByRole("textbox")).not.toBeInTheDocument();
+  expect(screen.container.querySelectorAll("[data-context-details] button")).toHaveLength(1);
+
+  await screen.rerender(probe(fixture(), true, false, true));
+  expect(screen.container.querySelectorAll("[data-context-details] button")).toHaveLength(1);
+  await compact.click();
+  expect(test.compact).toHaveBeenCalledOnce();
+  expect(test.start).not.toHaveBeenCalled();
+  expect(test.create).not.toHaveBeenCalled();
+  expect(test.navigate).not.toHaveBeenCalled();
+});
+
+it("ignores a stale request without a continuation on the primary bot", async () => {
+  using state = setup();
+  state.storage.set(`t3-context-handoff:${env}:${shell.id}`, JSON.stringify({ requestMessageId: "lost" }));
+  await using screen = await render(probe({...fixture("ordinary"),providerTurns:[{providerThreadId:"provider",tokenUsage:{usedTokens:80000,maxTokens:100000}}]} as unknown as OrchestrationV2ThreadProjection, true, true, true));
+  expect(screen.container.querySelector('[data-context-handoff="pending"]')).toBeNull();
+  await expect.element(screen.getByRole("button", {name:"压缩此对话"})).toBeEnabled();
+});
+
+it("recovers an unmatched receipt and honors a late running handoff", async () => {
+  using state = setup();
+  state.storage.set(`t3-context-handoff:${env}:${shell.id}`, JSON.stringify({ requestMessageId: "lost" }));
+  const projection = fixture("ordinary");
+  await using screen = await render(probe(projection));
+  const pending = () => screen.container.querySelector('[data-context-handoff="pending"]');
+  expect(pending()).not.toBeNull();
+  await vi.waitFor(() => expect(screen.container.textContent).toContain("没找到交接文件"), {timeout:4500});
+  expect(pending()).toBeNull();
+  await screen.rerender(probe({...projection, runs:[{...projection.runs[0]!, status:"running", userMessageId:"lost" as never}]}));
+  expect(pending()).not.toBeNull();
+  expect(test.start).not.toHaveBeenCalled();
+});
+
 describe("handoff budget recovery", () => {
   it("shows recovery even when long-conversation reminders are disabled, without ordinary retry", async () => {
     using _setup = setup();
@@ -317,6 +380,41 @@ describe("V9 compact context ring capsule", () => {
     const pct = trigger!.querySelector<HTMLElement>("[data-v9-ctx-pct]");
     expect(pct).not.toBeNull();
     expect(getComputedStyle(pct!).display).not.toBe("none");
+  });
+
+  it("draws one context ring under the Stardust theme, not a second pseudo-ring", async () => {
+    using _setup = setup();
+    const projection = {
+      ...fixture(),
+      runs: [],
+      turnItems: [],
+      providerTurns: [
+        { providerThreadId: "provider", tokenUsage: { usedTokens: 31_000, maxTokens: 100_000 } },
+      ],
+    } as unknown as OrchestrationV2ThreadProjection;
+    const root = document.documentElement;
+    const previousTheme = root.getAttribute("data-theme-id");
+    root.setAttribute("data-theme-id", "stardust");
+    // The packaged app can load the theme after the composer styles; apply it last here too.
+    const themeStyle = document.createElement("style");
+    themeStyle.textContent = appleThemeCss;
+    document.head.append(themeStyle);
+    using _theme = {
+      [Symbol.dispose]: () => {
+        themeStyle.remove();
+        if (previousTheme === null) root.removeAttribute("data-theme-id");
+        else root.setAttribute("data-theme-id", previousTheme);
+      },
+    };
+    await using screen = await render(
+      <div data-slot="composer-host" style={{ width: 560 }}>
+        <div data-composer-leading="">{probe(projection, true, true)}</div>
+      </div>,
+    );
+    const trigger = screen.container.querySelector<HTMLButtonElement>("[data-context-handoff]")!;
+    expect(trigger.querySelectorAll("[data-v9-ctx-ring]")).toHaveLength(1);
+    expect(getComputedStyle(trigger, "::before").content).toBe("none");
+    expect(getComputedStyle(trigger, "::before").display).toBe("none");
   });
 
   it("collapses to ring-only (30x30) at <=460px composer width while keeping ring visible", async () => {

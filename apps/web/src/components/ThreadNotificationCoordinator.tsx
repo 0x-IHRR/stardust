@@ -21,7 +21,7 @@ import {
   CircleCheckIcon,
   MessageCircleQuestionIcon,
   ShieldQuestionIcon,
-} from "lucide-react";
+} from "~/components/stardust-icons";
 
 import { scopedThreadKey } from "@t3tools/client-runtime/environment";
 import { useResumeCardStore } from "../resumeCardStore";
@@ -332,6 +332,9 @@ export function startThreadNotifications(
         status,
         attention,
         requestId,
+        ...(status === "approval" && thread.id.startsWith("org-")
+          ? { approvalBatch: thread.latestRun?.runId ?? thread.id }
+          : {}),
         settled,
         completedAt: settled ? completedAt : null,
         backgroundWake: rawThread.latestRunBackgroundWake === true,

@@ -1,3 +1,4 @@
+import { useWorkbenchMode } from "../workbenchMode";
 import { uiText } from "../i18n";
 import {
   resolveSnoozePresets as defaultPresets,
@@ -22,14 +23,12 @@ import {
   MessageSquare,
   ExternalLink,
   Unplug,
-  Copy,
-} from "lucide-react";
+} from "~/components/stardust-icons";
 import {
   useTaskBoard,
   setTaskBoardCwd,
   mutateTaskBoard,
   refreshTaskBoard,
-  TASK_BOARD_START_COMMAND,
   requestTaskBoardCurrent,
 } from "../taskBoard";
 import {
@@ -117,15 +116,26 @@ export function TaskBoardSnooze({
     </Menu>
   );
 }
+import { boardDisposition } from "../taskBoard.logic";
+import { useDeskInbox } from "./workdesk/useWorkdesk";
 export function TaskBoardBadge() {
+  const modern = useWorkbenchMode(s=>s.mode==="orca");
+  return modern ? <DeskBadge/> : <BoardBadge/>;
+}
+function DeskBadge(){return <CountBadge count={useDeskInbox().actions.length}/>;}
+function BoardBadge() {
+  const now = Date.parse(useNowMinute()+":00Z");
   // Same rule as the sidebar entry and the inbox: requests that need the user, not snoozed.
   const count = useTaskBoard((s) =>
     s.error
       ? 0
       : (s.data?.tasks.filter(
-          (task) => !task.snoozed && (task.state === "user" || task.state === "blocked"),
+          (task) => boardDisposition(task,now)==="action",
         ).length ?? 0),
   );
+  return <CountBadge count={count}/>;
+}
+function CountBadge({count}:{count:number}){
   return count ? (
     <span className="rounded-full bg-warning/15 px-1.5 text-3xs tabular-nums text-warning-foreground">
       {count}
@@ -304,6 +314,7 @@ export function TaskBoardPanel({
   cwd: string | null;
   threadRef: ScopedThreadRef;
 }) {
+  const modern = useWorkbenchMode(state => state.mode === "orca");
   const { data, error, loading, entry, reveal } = useTaskBoard();
   const nowMinute = useNowMinute();
   const now = Date.parse(`${nowMinute}Z`);
@@ -319,7 +330,6 @@ export function TaskBoardPanel({
   const [reason, setReason] = useState("");
   const [pending, setPending] = useState<string | null>(null);
   const [mutationError, setMutationError] = useState<string | null>(null);
-  const [copied, setCopied] = useState(false);
   const bodyRef = useRef<HTMLDivElement>(null);
   const navigate = useNavigate();
   const openInEditor = useAtomCommand(shellEnvironment.openInEditor, { reportFailure: false });
@@ -364,7 +374,7 @@ export function TaskBoardPanel({
   }, [highlight]);
   const tasks = sortBoardTasks(data?.tasks ?? []);
   const attention = tasks.filter(
-    (task) => !task.snoozed && (task.state === "user" || task.state === "blocked"),
+    (task) => boardDisposition(task,now)==="action",
   );
   const firstAttention = ["judge", "do", "blocked"].flatMap((group) =>
     attention.filter((task) => boardTaskGroup(task) === group),
@@ -742,7 +752,15 @@ export function TaskBoardPanel({
       aria-label={uiText("Task board")}
       className="flex min-h-0 min-w-0 flex-1 flex-col bg-background text-foreground"
     >
-      {error ? (
+      {modern && view === "waiting" && (error || loading || !data) ? (
+        <div className="min-h-0 overflow-auto">
+          <TaskInbox threadRef={threadRef} />
+          <p role="status" className="px-3 py-2 text-xs text-muted-foreground">
+            {error ? uiText("Task board service is offline") : uiText("Loading tasks…")}
+            {error && <Button size="xs" variant="ghost" onClick={() => void refreshTaskBoard()}>{uiText("Retry message")}</Button>}
+          </p>
+        </div>
+      ) : error ? (
         <div role="status" className="px-6 py-10 text-center text-xs text-muted-foreground">
           <div className="mx-auto mb-3 grid size-11 place-items-center rounded-xl bg-accent">
             <Unplug className="size-5" />
@@ -753,24 +771,6 @@ export function TaskBoardPanel({
           <p>
             {uiText("Task data is temporarily unavailable. Other Stardust features are still available.")}
           </p>
-          <code className="my-3 block break-all rounded-md bg-accent px-2 py-1.5 text-left text-3xs">
-            {TASK_BOARD_START_COMMAND}
-          </code>
-          <Button
-            size="xs"
-            variant="outline"
-            onClick={() =>
-              void navigator.clipboard
-                .writeText(TASK_BOARD_START_COMMAND)
-                .then(() => setCopied(true))
-                .catch(() =>
-                  setMutationError(uiText("Couldn’t copy. Copy the command above manually.")),
-                )
-            }
-          >
-            <Copy />
-            {copied ? uiText("Copied") : uiText("Copy command")}
-          </Button>
           <Button size="xs" variant="ghost" onClick={() => void refreshTaskBoard()}>
             {uiText("Retry message")}
           </Button>
@@ -787,7 +787,7 @@ export function TaskBoardPanel({
       ) : (
         <>
           <header className="px-3.5 pt-3.5 pb-1">
-            {view === "waiting" ? (
+            {!modern && view === "waiting" ? (
               <div className="flex flex-wrap items-baseline gap-x-2 gap-y-1">
                 <h2 className="text-xl font-semibold tracking-tight">
                   {uiText("Needs my attention")}

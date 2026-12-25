@@ -13,7 +13,7 @@ import {
   SquareIcon,
   Trash2Icon,
   Undo2Icon,
-} from "lucide-react";
+} from "~/components/stardust-icons";
 import { type MouseEvent as ReactMouseEvent, type ReactNode, useState } from "react";
 import { useClientSettings } from "../../hooks/useSettings";
 import { useThreadActions } from "../../hooks/useThreadActions";
@@ -26,6 +26,7 @@ import { pickSnoozePreset, resolveSnoozePresets } from "../Sidebar.snooze";
 import { Menu, MenuItem, MenuItemDetail, MenuPopup, MenuSeparator, MenuTrigger } from "../ui/menu";
 import { stackedThreadToast, toastManager } from "../ui/toast";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
+import { uiText } from "../../i18n";
 
 /**
  * V12 hover actions for the "needs my attention" and "working" lists: finish, stop or open a
@@ -90,7 +91,9 @@ export function InboxQuickActions(props: {
       if (confirmArchive) {
         const api = readLocalApi();
         if (!api) return;
-        const confirmed = await api.dialogs.confirm(`Archive thread "${props.title}"?`);
+        const confirmed = await api.dialogs.confirm(`Archive thread "${props.title}"?`, {
+          confirmLabel: uiText("Archive"),
+        });
         if (!confirmed) return;
       }
       const result = await archiveThread(threadRef);

@@ -19,7 +19,7 @@ import {
 } from "./limitCardOrder";
 import { Link } from "@tanstack/react-router";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
-import { ProviderDriverKind } from "@t3tools/contracts";
+import { isProviderAvailable, ProviderDriverKind, type ServerProvider } from "@t3tools/contracts";
 import { UsageLimitsCompass } from "./UsageLimitsCompass";
 import {
   resetAffectedWindows,
@@ -78,11 +78,12 @@ import type { Popover as PopoverPrimitive } from "@base-ui/react/popover";
 import { normalizeProviderAccentColor } from "@t3tools/client-runtime/state/provider-instance-display";
 import {
   AlertTriangleIcon,
+  ChevronDownIcon,
   ClockIcon,
   ExternalLinkIcon,
   RotateCcwIcon,
   TicketIcon,
-} from "lucide-react";
+} from "~/components/stardust-icons";
 import {
   createContext,
   Fragment,
@@ -1159,6 +1160,14 @@ function PoolSection({
     return (
       <section
         data-usage-card
+        data-reset-card-accounts={pool.accounts
+          .flatMap(
+            (account) =>
+              account.instances?.map(
+                (instance) => `${instance.environmentId}:${instance.instanceId}`,
+              ) ?? [],
+          )
+          .join(" ")}
         className="usage-limit-ring-card"
         data-highlighted={highlighted || undefined}
         id={`usage-limit-${limitPoolId(pool)}`}
@@ -1205,6 +1214,14 @@ function PoolSection({
   return (
     <section
       data-usage-card
+      data-reset-card-accounts={pool.accounts
+        .flatMap(
+          (account) =>
+            account.instances?.map(
+              (instance) => `${instance.environmentId}:${instance.instanceId}`,
+            ) ?? [],
+        )
+        .join(" ")}
       id={`usage-limit-${limitPoolId(pool)}`}
       className="flex flex-col gap-3 rounded-xl border border-border p-4"
     >
@@ -1330,8 +1347,58 @@ function limitsHeadline(
   return { lead: copy("Weekly quota is on track"), detail };
 }
 
-// Claude logins are separate subscriptions; averaging them hides which one is nearly spent.
-const SEPARATE_LIMIT_DRIVERS = [ProviderDriverKind.make("claudeAgent")];
+// These subscriptions have account-specific limits and reset times.
+const SEPARATE_LIMIT_DRIVERS = [
+  ProviderDriverKind.make("claudeAgent"),
+  ProviderDriverKind.make("codex"),
+];
+
+function CodexUnavailableCard({
+  id,
+  provider,
+}: {
+  readonly id: string;
+  readonly provider: ServerProvider;
+}) {
+  const limits = provider.usageLimits;
+  const external = limits?.externalUsage;
+  const reason = !provider.installed
+    ? copy("Set up Codex on this machine to check its quota.")
+    : provider.auth.status === "unauthenticated"
+      ? copy("Sign in to this account to check its quota.")
+      : limits?.unavailable?.reason === "unsupported" && external
+        ? copy("This ChatGPT connection does not expose quota readings.")
+        : (limits?.unavailable?.message ??
+          (limits?.unavailable?.reason === "unsupported"
+            ? copy("This Codex route does not report subscription quota.")
+            : copy("Could not reach this account's quota. Refresh to retry.")));
+  return (
+    <section
+      id={`usage-limit-${id}`}
+      data-codex-quota-unavailable=""
+      data-lv9="quota-unavailable"
+      className="flex min-h-40 min-w-0 flex-col gap-3 rounded-2xl border border-border/70 bg-card p-4"
+    >
+      <h2 className="flex min-w-0 items-center gap-2 text-sm font-semibold">
+        <OpenAI className="size-4 shrink-0" aria-hidden="true" />
+        <span className="truncate">{provider.displayName?.trim() || "Codex"}</span>
+      </h2>
+      <p className="text-sm font-medium">{copy("Quota unavailable")}</p>
+      <p className="text-xs break-words text-muted-foreground">{reason}</p>
+      {external ? (
+        <a
+          className="mt-auto inline-flex w-fit items-center gap-1 text-xs hover:underline"
+          href={external.url}
+          target="_blank"
+          rel="noreferrer"
+        >
+          {copy("Manage usage")}
+          <ExternalLinkIcon className="size-3.5" aria-hidden="true" />
+        </a>
+      ) : null}
+    </section>
+  );
+}
 
 function HttpQuotaSourceCards({
   sources,
@@ -1392,11 +1459,37 @@ export function UsageLimitsPooled({
   );
   const [openResetPoolId, setOpenResetPoolId] = useState<string | null>(null);
   const [selectedResetChoiceKey, setSelectedResetChoiceKey] = useState<string | null>(null);
+  const [accountMenuOpen, setAccountMenuOpen] = useState(false);
   const [segmentPopover] = useState(() => PopoverCreateHandle<SegmentPayload>());
   const segmentPopoverActions = useRef<PopoverPrimitive.Root.Actions | null>(null);
-  const collected = collectLimitPools(collectLimitAccounts(presentations), now, {
-    separateDrivers: SEPARATE_LIMIT_DRIVERS,
-  });
+  const accounts = collectLimitAccounts(presentations, { separateCodexInstances: true });
+  const reportedCodex = new Set(
+    accounts
+      .filter((account) => account.driver === "codex")
+      .flatMap(
+        (account) =>
+          account.instances?.map(
+            (instance) => `${instance.environmentId}:${instance.instanceId}`,
+          ) ?? [],
+      ),
+  );
+  const canShowQuotaNotice = (provider: ServerProvider) =>
+    provider.enabled &&
+    provider.installed &&
+    isProviderAvailable(provider) &&
+    provider.auth.status === "authenticated";
+  const unavailableCodex = [...presentations].flatMap(([environmentId, presentation]) =>
+    (presentation.serverConfig?.providers ?? []).flatMap((provider) => {
+      const key = `${environmentId}:${provider.instanceId}`;
+      return provider.driver === "codex" && canShowQuotaNotice(provider) && !reportedCodex.has(key)
+        ? [{ id: `codex-unavailable:${key}`, provider }]
+        : [];
+    }),
+  );
+  const unavailableCards = unavailableCodex.map(({ id, provider }) => (
+    <CodexUnavailableCard key={id} id={id} provider={provider} />
+  ));
+  const collected = collectLimitPools(accounts, now, { separateDrivers: SEPARATE_LIMIT_DRIVERS });
   const titles = limitPoolTitles(collected);
   const healthOf = (pool: LimitPool) =>
     poolHealth(pool, titles.get(limitPoolId(pool)) ?? String(pool.driver), now);
@@ -1508,8 +1601,13 @@ export function UsageLimitsPooled({
     .flatMap((p) => p.accounts)
     .find((a) => quotaReadingStale(a.limits, now));
   const quotaSources = collectHttpQuotaSources(presentations);
-  const notices = collectLimitNotices(presentations);
-  const externalLinks = collectExternalUsageLinks(presentations);
+  const notices = collectLimitNotices(presentations, undefined, {
+    codexCards: true,
+    showProviderNotice: canShowQuotaNotice,
+  });
+  const externalLinks = collectExternalUsageLinks(presentations).filter(
+    (link) => link.url !== CHATGPT_USAGE_URL,
+  );
   const headline = limitsHeadline(pools, titles, now);
   const healthSummary = summarizeHealth(health);
   const sentence = healthSentence(uiText, healthSummary);
@@ -1533,16 +1631,58 @@ export function UsageLimitsPooled({
         (p.serverConfig?.providers ?? [])
           .filter(
             (provider) =>
-              ["codex", "claudeAgent", "grok", "antigravity", "cursor"].includes(provider.driver) ||
-              provider.status === "ready",
+              canShowQuotaNotice(provider) &&
+              (["codex", "claudeAgent", "grok", "antigravity", "cursor"].includes(
+                provider.driver,
+              ) ||
+                provider.status === "ready"),
           )
           .map((provider) => provider.driver),
       ),
     ),
-  ].filter((driver) => !pools.some((pool) => pool.driver === driver));
+  ].filter(
+    (driver) =>
+      !pools.some((pool) => pool.driver === driver) &&
+      (driver !== "codex" || unavailableCodex.length === 0),
+  );
 
   if (apple) {
     const trayOpen = Boolean(activeResetPool && activeResetAccount);
+    const nextReset = pools
+      .flatMap((pool) =>
+        t3LimitWindows(pool).flatMap((group) =>
+          group.members.flatMap(({ account, window }) => {
+            const at = Date.parse(window.resetsAt ?? "");
+            return at > now && !quotaReadingStale(account.limits, now)
+              ? [
+                  {
+                    at,
+                    id: limitPoolId(pool),
+                    label: quotaWindowLabel(group.label, readUiLocale() === "zh-CN"),
+                  },
+                ]
+              : [];
+          }),
+        ),
+      )
+      .toSorted((a, b) => a.at - b.at)[0];
+    const jumpTargets = [
+      ...health.map((entry) => ({
+        id: entry.id,
+        name: entry.label,
+        detail: entry.lowest !== null ? `${Math.round(entry.lowest)}%` : copy("Quota unavailable"),
+      })),
+      ...unavailableCodex.map(({ id, provider }) => ({
+        id,
+        name: provider.displayName?.trim() || "Codex",
+        detail: copy("Quota unavailable"),
+      })),
+    ];
+    const alerts = health.filter((entry) => entry.tone === "bad" || entry.tone === "warn");
+    const jumpTo = (id: string) => {
+      setAccountMenuOpen(false);
+      focusPool(id);
+    };
     return (
       <div data-usage-limit-page data-lv9-root="">
         <div data-lv9="risk-hero">
@@ -1557,14 +1697,14 @@ export function UsageLimitsPooled({
               {uiText("Restore auto order")}
             </button>
           ) : null}
-          <div>
+          <div data-lv9="risk-summary">
             <div data-lv9="risk-eyebrow">
               {showHealthHero
                 ? uiText(
-                    pools.length === 1
+                    pools.length + unavailableCodex.length === 1
                       ? "Quota health · {count} subscription"
                       : "Quota health · {count} subscriptions",
-                    { count: pools.length },
+                    { count: pools.length + unavailableCodex.length },
                   )
                 : pools.length > 0
                   ? copy(
@@ -1576,6 +1716,7 @@ export function UsageLimitsPooled({
                   : copy("Quota from official sources")}
             </div>
             <div data-lv9="risk-headline">
+              {alerts.length > 0 ? <ClockIcon size={16} aria-hidden /> : null}
               {staleAccount ? (
                 quotaReadingLabel(staleAccount.limits)
               ) : showHealthHero ? (
@@ -1599,9 +1740,9 @@ export function UsageLimitsPooled({
                 uiText("Weekly quota and reset times")
               )}
             </div>
-            {pools.length > 0 ? (
+            {pools.length > 0 || unavailableCodex.length > 0 ? (
               <div data-lv9="risk-chips" role="group" aria-label={uiText("Account status")}>
-                {health.map((entry) => {
+                {(jumpTargets.length <= 3 ? health : alerts.slice(0, 2)).map((entry) => {
                   // V13: the chip shares its card's verdict; only warn/bad are tinted.
                   const chipTone =
                     entry.tone === "bad" ? "bad" : entry.tone === "warn" ? "warn" : null;
@@ -1624,18 +1765,65 @@ export function UsageLimitsPooled({
                       data-active={highlighted === entry.id || undefined}
                       onClick={() => focusPool(entry.id)}
                     >
-                      {entry.label}
+                      <span>{entry.label}</span>
                       {entry.lowest !== null ? ` ${Math.round(entry.lowest)}%` : ""}
-                      {parts.length ? ` · ${parts.join(" · ")}` : ""}
+                      {parts.length ? <span className="sr-only">{parts.join(" · ")}</span> : null}
                     </button>
                   );
                 })}
+                {unavailableCodex.slice(0, 2).map(({ id, provider }) => (
+                  <button key={id} type="button" data-lv9="risk-chip" onClick={() => focusPool(id)}>
+                    {provider.displayName?.trim() || "Codex"} · {copy("Quota unavailable")}
+                  </button>
+                ))}
               </div>
             ) : null}
           </div>
+          {nextReset ? (
+            <button
+              type="button"
+              data-lv9="next-reset"
+              onClick={() => focusPool(nextReset.id)}
+              aria-label={`${uiText("Next reset")} · ${titles.get(nextReset.id)} · ${nextReset.label} · ${new Date(nextReset.at).toLocaleString(readUiLocale())}`}
+            >
+              <span>
+                {uiText("Next reset")} · {nextReset.label}
+              </span>
+              <b>
+                {titles.get(nextReset.id)} · {formatTimingStamp(nextReset.at, now)}
+              </b>
+            </button>
+          ) : null}
+          {jumpTargets.length > 0 ? (
+            <Popover open={accountMenuOpen} onOpenChange={setAccountMenuOpen}>
+              <PopoverTrigger data-lv9="account-jump" aria-label={uiText("Account status")}>
+                {copy("All")} {uiText("{count} accounts", { count: jumpTargets.length })}
+                <ChevronDownIcon size={13} aria-hidden />
+              </PopoverTrigger>
+              <PopoverPopup data-usage-portal align="end" width="sm" padding="compact">
+                <div className="max-h-72 overflow-y-auto" data-usage-jump-list>
+                  {jumpTargets.map(({ id, name, detail }) => (
+                    <button
+                      type="button"
+                      key={id}
+                      onClick={() => jumpTo(id)}
+                      data-usage-jump-to={id}
+                      className="flex w-full items-center justify-between gap-3 rounded-lg px-2 py-2 text-left text-xs hover:bg-muted focus-visible:bg-muted"
+                    >
+                      <span className="truncate font-medium">{name}</span>
+                      <span className="shrink-0 text-muted-foreground tabular-nums">{detail}</span>
+                    </button>
+                  ))}
+                </div>
+              </PopoverPopup>
+            </Popover>
+          ) : null}
         </div>
 
-        {pools.length === 0 && externalLinks.length === 0 && quotaSources.length === 0 ? (
+        {pools.length === 0 &&
+        unavailableCodex.length === 0 &&
+        externalLinks.length === 0 &&
+        quotaSources.length === 0 ? (
           <div
             data-usage-limits-empty
             className="flex min-h-56 flex-col items-center justify-center gap-2 text-center"
@@ -1698,6 +1886,7 @@ export function UsageLimitsPooled({
               </SortableContext>
             </DndContext>
           </SegmentPopoverContext>
+          {unavailableCards}
           {pools.length > 0 ? (
             <UsageLimitsCompass
               pools={pools}
@@ -1727,19 +1916,12 @@ export function UsageLimitsPooled({
               className="flex flex-wrap items-center justify-between gap-3 rounded-xl border p-4"
             >
               <div className="flex min-w-0 flex-1 items-center gap-3">
-                {link.url === CHATGPT_USAGE_URL ? (
-                  <OpenAI className="size-5 shrink-0" aria-hidden="true" />
-                ) : null}
                 <div className="min-w-0 space-y-1">
                   <h2 className="text-sm font-medium">{link.label}</h2>
                   <p className="text-xs break-words text-muted-foreground">
                     {link.accounts.join(", ")}
                   </p>
-                  {link.url === CHATGPT_USAGE_URL ? (
-                    <p className="text-xs text-muted-foreground">
-                      {uiText("View usage in ChatGPT with your connected account.")}
-                    </p>
-                  ) : link.message ? (
+                  {link.message ? (
                     <p className="max-w-xl text-xs text-muted-foreground">{link.message}</p>
                   ) : null}
                 </div>
@@ -1858,7 +2040,10 @@ export function UsageLimitsPooled({
             : uiText("Official quota data · Bars show used quota; markers show elapsed time.")}
         </p>
       )}
-      {pools.length === 0 && externalLinks.length === 0 && quotaSources.length === 0 ? (
+      {pools.length === 0 &&
+      unavailableCodex.length === 0 &&
+      externalLinks.length === 0 &&
+      quotaSources.length === 0 ? (
         <div
           data-usage-limits-empty
           className="flex min-h-56 flex-col items-center justify-center gap-2 text-center"
@@ -1890,6 +2075,7 @@ export function UsageLimitsPooled({
             );
           })}
         </SegmentPopoverContext>
+        {unavailableCards}
         <Popover handle={segmentPopover} actionsRef={segmentPopoverActions}>
           {({ payload }) =>
             payload ? (
@@ -1910,19 +2096,12 @@ export function UsageLimitsPooled({
             className="flex flex-wrap items-center justify-between gap-3 rounded-xl border p-4"
           >
             <div className="flex min-w-0 flex-1 items-center gap-3">
-              {link.url === CHATGPT_USAGE_URL ? (
-                <OpenAI className="size-5 shrink-0" aria-hidden="true" />
-              ) : null}
               <div className="min-w-0 space-y-1">
                 <h2 className="text-sm font-medium">{link.label}</h2>
                 <p className="text-xs break-words text-muted-foreground">
                   {link.accounts.join(", ")}
                 </p>
-                {link.url === CHATGPT_USAGE_URL ? (
-                  <p className="text-xs text-muted-foreground">
-                    {uiText("View usage in ChatGPT with your connected account.")}
-                  </p>
-                ) : link.message ? (
+                {link.message ? (
                   <p className="max-w-xl text-xs text-muted-foreground">{link.message}</p>
                 ) : null}
               </div>

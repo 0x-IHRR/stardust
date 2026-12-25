@@ -388,6 +388,29 @@ it("renders V9 cost page with bar/area toggle, provider drill-down, beUI insight
     expect(screen.container.querySelector("[data-v9-cost-area]")).not.toBeNull();
     expect(screen.container.querySelector("[data-v9-cost-bars]")).toBeNull();
 
+    const marker = screen.container.querySelector('[data-ctv9="chart-marker"]')!;
+    expect(marker.querySelector("[data-usage-star]")).not.toBeNull();
+    const chartPoints = screen.container.querySelectorAll<SVGGElement>(
+      "[data-v9-cost-area] [data-period]",
+    );
+    if (import.meta.env.VITE_STARDUST_FIX_SHOTS) {
+      await page.viewport(1160, 810);
+      await page.screenshot({
+        path: `${import.meta.env.VITE_STARDUST_FIX_SHOTS}/usage-cost-component.png`,
+        animations: "disabled",
+      });
+    }
+    chartPoints[0]!.focus();
+    await vi.waitFor(() => expect(chartPoints[0]!.tabIndex).toBe(0));
+    const point0 = marker.getAttribute("transform");
+    await userEvent.keyboard("{ArrowRight}");
+    expect(document.activeElement).toBe(chartPoints[1]);
+    await vi.waitFor(() => expect(marker.getAttribute("transform")).not.toBe(point0));
+    await userEvent.keyboard("{Enter}");
+    expect(chartPoints[1]!.getAttribute("aria-pressed")).toBe("true");
+    await userEvent.keyboard("{Enter}");
+    expect(chartPoints[1]!.getAttribute("aria-pressed")).toBe("false");
+
     // Provider row selection uses neutral surface (data-sel) and dims siblings (data-dim).
     const codexRow = screen.container.querySelector<HTMLButtonElement>('[data-ctv9="prov-row"]')!;
     await userEvent.click(codexRow);
@@ -403,11 +426,11 @@ it("renders V9 cost page with bar/area toggle, provider drill-down, beUI insight
 
     // beUI insight folds smoothly via data-open toggle.
     const insight = screen.container.querySelector<HTMLElement>('[data-ctv9="beui-insight"]')!;
-    expect(insight.getAttribute("data-open")).toBe("true");
+    expect(insight.getAttribute("data-open")).toBeNull();
     await userEvent.click(
       screen.container.querySelector<HTMLButtonElement>('[data-ctv9="beui-insight-head"]')!,
     );
-    expect(insight.getAttribute("data-open")).toBeNull();
+    expect(insight.getAttribute("data-open")).toBe("true");
 
     // Ranking tabs switch between model, project, and peak hours.
     await userEvent.click(screen.getByRole("button", { name: "按项目" }));
@@ -421,7 +444,7 @@ it("renders V9 cost page with bar/area toggle, provider drill-down, beUI insight
   }
 });
 
-it("renders V9 tokens page with 3-layer stacked bars, half-ring gauge, 7x24 dot states, and model details", async () => {
+it("renders V9 tokens page with 3-layer stacked bars, input ring, 7x24 dot states, and model/project details", async () => {
   using _locale = testUiLocale("zh-CN");
   using _theme = appleTheme();
   const envs = analysisFixture();
@@ -440,7 +463,22 @@ it("renders V9 tokens page with 3-layer stacked bars, half-ring gauge, 7x24 dot 
     expect(
       screen.container.querySelectorAll("[data-v9-token-bars] [data-ctv9='chart-col-g']"),
     ).toHaveLength(2);
-    expect(screen.container.querySelector('[data-ctv9="tok-cache-arc"]')).not.toBeNull();
+    if (import.meta.env.VITE_STARDUST_FIX_SHOTS) {
+      await page.viewport(1160, 810);
+      await page.screenshot({
+        path: `${import.meta.env.VITE_STARDUST_FIX_SHOTS}/usage-tokens-component.png`,
+        animations: "disabled",
+      });
+    }
+    expect(screen.container.querySelector('circle[data-ctv9="tok-cache-arc"]')).not.toBeNull();
+    expect(
+      screen.container.querySelector('[data-ctv9="chart-marker"] [data-usage-star]'),
+    ).not.toBeNull();
+    await userEvent.click(screen.getByRole("button", { name: "按项目" }));
+    expect(screen.container.querySelector('[data-ctv9="rank-table"] thead')!.textContent).toContain(
+      "项目",
+    );
+    await userEvent.click(screen.getByRole("button", { name: "按模型" }));
     expect(screen.container.querySelectorAll('[data-ctv9="io-ratio-bar"]')).toHaveLength(2);
     expect(screen.container.querySelector('[data-hm-state="missing"]')).not.toBeNull();
     expect(screen.container.querySelector('[data-hm-state="zero"]')).not.toBeNull();

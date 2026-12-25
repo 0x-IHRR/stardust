@@ -3,16 +3,24 @@ import {
   type ProviderApprovalOption,
   type RuntimeRequestId,
 } from "@t3tools/contracts";
+import { uiText } from "../../i18n";
 import { msg, useGT, useMessages } from "gt-react";
 import { memo } from "react";
-import { EllipsisIcon, TriangleAlertIcon } from "lucide-react";
+import { EllipsisIcon, TriangleAlertIcon } from "~/components/stardust-icons";
 import { Button, InlineButton } from "../ui/button";
 import { Menu, MenuItem, MenuPopup, MenuTrigger } from "../ui/menu";
 import { composerFloatingLayerProps } from "./composerEventScope";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 
+export function readDecisionLabel(decision: ProviderApprovalDecision, count: number) {
+  return uiText(decision === "accept" ? "Approve {count} reads" : "Decline {count} reads", {
+    count,
+  });
+}
+
 interface ComposerPendingApprovalActionsProps {
   presentation?: "composer" | "inline";
+  readCount?: number;
   requestId: RuntimeRequestId;
   isResponding: boolean;
   canRespond: boolean;
@@ -41,6 +49,7 @@ export const DEFAULT_APPROVAL_OPTIONS: ReadonlyArray<ProviderApprovalOption> = [
 ];
 
 export const ComposerPendingApprovalActions = memo(function ComposerPendingApprovalActions({
+  readCount = 1,
   presentation = "composer",
   requestId,
   isResponding,
@@ -56,9 +65,10 @@ export const ComposerPendingApprovalActions = memo(function ComposerPendingAppro
   const primaryOptions = options.filter(
     (option) => option.decision === "decline" || option.decision === "accept",
   );
-  const moreOptions = options.filter(
-    (option) => option.decision !== "decline" && option.decision !== "accept",
-  );
+  const moreOptions =
+    readCount > 1
+      ? []
+      : options.filter((option) => option.decision !== "decline" && option.decision !== "accept");
 
   return (
     <>
@@ -76,7 +86,9 @@ export const ComposerPendingApprovalActions = memo(function ComposerPendingAppro
           <>
             {option.warning ? <TriangleAlertIcon className="size-3 shrink-0" /> : null}
             <span className={presentation === "inline" ? "whitespace-normal" : "max-w-40 truncate"}>
-              {optionLabel(option.label)}
+              {readCount > 1
+                ? readDecisionLabel(option.decision, readCount)
+                : optionLabel(option.label)}
             </span>
           </>
         );

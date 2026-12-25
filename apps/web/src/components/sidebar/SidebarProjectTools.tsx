@@ -1,6 +1,6 @@
 import { uiText } from "../../i18n";
 import { useState, type ReactNode } from "react";
-import { ArchiveIcon, PinIcon, PinOffIcon } from "lucide-react";
+import { ArchiveIcon, PinIcon, PinOffIcon } from "~/components/stardust-icons";
 import { setProjectToolsInline, useProjectToolsInline } from "../../sidebarProjectFirst";
 import { Button } from "../ui/button";
 import { Popover, PopoverPopup, PopoverTitle, PopoverTrigger } from "../ui/popover";

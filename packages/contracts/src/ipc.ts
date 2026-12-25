@@ -1147,6 +1147,15 @@ export interface DesktopBridge {
   getPathForFile: (file: File) => string;
   getClientPlatform: () => string;
   restartAudioService?: () => Promise<boolean>;
+  updateResetCardReminders?: (
+    cards: ReadonlyArray<{
+      accountId: string;
+      alias: string;
+      cardId: string;
+      expiresAt: string;
+      windows: ReadonlyArray<{ usedPercent: number; resetsAt?: string }>;
+    }>,
+  ) => Promise<void>;
   setNotificationBadge: (badge: { count: number; image: string | null }) => Promise<void>;
   onNotificationBadgeClear: (listener: () => void) => () => void;
   onTrackpadScrollBegin: (listener: () => void) => () => void;
@@ -1482,6 +1491,8 @@ export interface ConfirmDialogOptions {
   readonly variant?: ConfirmDialogVariant;
   /** Which button takes focus on open. Defaults to Cancel; destructive confirms always keep Cancel. */
   readonly initialFocus?: "confirm" | "cancel";
+  /** The action the confirm button names, e.g. "Delete thread". */
+  readonly confirmLabel?: string;
 }
 
 export interface LocalApi {

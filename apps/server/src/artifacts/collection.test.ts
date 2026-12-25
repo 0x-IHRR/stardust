@@ -9,6 +9,7 @@ import {
   artifactReferenceIsFresh,
   artifactVideoMimeType,
   resolveArtifactCandidates,
+  resolveCollectedArtifactCandidates,
   commandDirectories,
   artifactParentRoots,
   dedupeCandidates,
@@ -26,6 +27,30 @@ const row = (
   createdAt = "2026-10-06T01:00:00Z",
 ): ArtifactRecord => ({ threadId: "fiction", cwd: "/fiction/work", createdAt, payload });
 describe("artifact collection", () => {
+  it("does not probe more inferred paths after the caller cancels", async () => {
+    const controller = new AbortController();
+    const candidates = collectArtifactCandidates(
+      [row({ role: "assistant", text: "./first.png ./second.png" })],
+      dir,
+    );
+    const checked: string[] = [];
+    await expect(
+      resolveCollectedArtifactCandidates(
+        [{ threadId: "fiction", cwd: "/fiction/work", candidates, commandRoots: new Set() }],
+        {
+          homeDir: "/fiction",
+          signal: controller.signal,
+          isFile: async (filePath) => {
+            checked.push(filePath);
+            controller.abort();
+            return false;
+          },
+        },
+      ),
+    ).rejects.toHaveProperty("name", "AbortError");
+    expect(checked).toEqual(["/fiction/work/first.png"]);
+  });
+
   it("associates each of four sources with its record's thread, including structured MCP envelopes", () => {
     const values = collectArtifactCandidates(
       [

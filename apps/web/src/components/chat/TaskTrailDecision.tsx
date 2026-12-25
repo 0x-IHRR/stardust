@@ -2,7 +2,7 @@ import { uiText } from "../../i18n";
 import { useEffect, useLayoutEffect, useRef } from "react";
 import type { UserInputQuestion } from "@t3tools/contracts";
 import { useStableCallback } from "../../hooks/useStableCallback";
-import { animateWorkbenchOnce } from "../../lib/workbenchMotion";
+import { MOTION, animateWorkbenchOnce } from "../../lib/workbenchMotion";
 
 export interface TrailDecisionInput {
   requestId: string;
@@ -45,7 +45,7 @@ export function TaskTrailDecision({
         { opacity: 0, transform: "translateY(8px)" },
         { opacity: 1, transform: "translateY(0)" },
       ],
-      { duration: 350, easing: "ease-out" },
+      { duration: 350, easing: MOTION.ease.standard },
     );
   }, []);
   if (question.options.length === 0) return null;

@@ -23,6 +23,7 @@ export const inboxThreadKey = (thread: Pick<InboxThread, "environmentId" | "id">
 export const inboxHoldsBackgroundWork = (thread: Pick<InboxThread, "pendingBackgroundTasks">) =>
   backgroundWorkDefersThreadCompletion(thread) ||
   thread.pendingBackgroundTasks.some((task) => task.kind === "monitor");
+export const NEW_RESULT_REASON = "有新结果" as const;
 export function inboxReason(
   thread: InboxThread,
   visited?: string,
@@ -49,7 +50,7 @@ export function inboxReason(
     watermark &&
     Date.parse(completed) > Date.parse(watermark)
   )
-    return "有新结果";
+    return NEW_RESULT_REASON;
   return null;
 }
 export function resumableThreads<T extends InboxThread>(

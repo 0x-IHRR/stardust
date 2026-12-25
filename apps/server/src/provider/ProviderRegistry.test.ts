@@ -6,7 +6,6 @@ import * as CodexManagedTokenBroker from "./CodexManagedTokenBroker.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
-import type { ModelInfo } from "@anthropic-ai/claude-agent-sdk";
 import { describe, it, assert, expect } from "@effect/vitest";
 import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
@@ -36,7 +35,6 @@ import {
   ServerSettings,
   ServerSettingsError,
   ServerProvider,
-  type ServerProviderSlashCommand,
   type ServerProviderUpdateState,
   type ServerProviderVersionAdvisoryStatus,
   type ServerSettings as ContractServerSettings,
@@ -55,7 +53,7 @@ import {
   type CodexAppServerProviderSnapshot,
 } from "./CodexProvider.ts";
 import { BUNDLED_CLAUDE_MODEL_CATALOG } from "./ClaudeModelCatalog.ts";
-import { checkClaudeProviderStatus } from "./ClaudeProvider.ts";
+import { checkClaudeProviderStatus, type ClaudeCapabilitiesProbe } from "./ClaudeProvider.ts";
 import * as BackgroundPolicy from "../background/BackgroundPolicy.ts";
 import * as AntigravityInstallation from "./AntigravityInstallation.ts";
 import * as ModelManifest from "./ModelManifest.ts";
@@ -320,17 +318,7 @@ function booleanDescriptor(id: string, label: string) {
   };
 }
 
-type TestClaudeCapabilities = {
-  readonly email: string | undefined;
-  readonly subscriptionType: string | undefined;
-  readonly tokenSource: string | undefined;
-  readonly apiKeySource: string | undefined;
-  readonly apiProvider: string | undefined;
-  readonly slashCommands: ReadonlyArray<ServerProviderSlashCommand>;
-  readonly models?: ReadonlyArray<ModelInfo>;
-};
-
-function claudeCapabilities(overrides: Partial<TestClaudeCapabilities> = {}) {
+function claudeCapabilities(overrides: Partial<ClaudeCapabilitiesProbe> = {}) {
   return () =>
     Effect.succeed({
       email: undefined,
@@ -931,6 +919,65 @@ it.layer(
         assert.strictEqual(status.installed, true);
         assert.match(status.message ?? "", /^Codex app-server provider probe failed: /);
         assert.isTrue(yield* Deferred.isDone(released));
+      }),
+    );
+
+    it.effect("reads each native Codex login's quota from its own CODEX_HOME", () =>
+      Effect.gen(function* () {
+        if ((yield* HostProcess.Platform) === "win32") return;
+        const { directory, binaryPath } = yield* writeFakeCodexCli(
+          `exec ${JSON.stringify(process.execPath)} "$0.mjs"`,
+        );
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        yield* fs.writeFileString(
+          `${binaryPath}.mjs`,
+          `
+import { createInterface } from "node:readline";
+import { basename } from "node:path";
+const home = basename(process.env.CODEX_HOME ?? "");
+const used = home === "personal" ? 19 : home === "work" ? 67 : -1;
+if (used < 0) process.exit(2);
+const results = {
+  initialize: { userAgent: "codex_cli_rs/0.167.0", codexHome: process.env.CODEX_HOME, platformFamily: "unix", platformOs: "darwin" },
+  "account/read": { account: { type: "chatgpt", email: home + "@example.invalid", planType: "plus" }, requiresOpenaiAuth: true },
+  "config/read": { config: {}, origins: {} },
+  "skills/list": { data: [] },
+  "model/list": { data: [] },
+  "account/rateLimits/read": { rateLimits: { limitId: "codex", primary: { usedPercent: used, windowDurationMins: 300 }, secondary: { usedPercent: used + 1, windowDurationMins: 10080 } }, rateLimitsByLimitId: null, rateLimitResetCredits: null, accountId: home },
+};
+for await (const line of createInterface({ input: process.stdin })) {
+  const { id, method } = JSON.parse(line);
+  if (id !== undefined) console.log(JSON.stringify({ id, result: results[method] ?? {} }));
+}
+`,
+        );
+        const fetchedAt = DateTime.formatIso(yield* DateTime.now);
+        const statuses = yield* Effect.forEach(
+          ["personal", "work"],
+          (home) =>
+            Effect.gen(function* () {
+              const homePath = path.join(directory, home);
+              yield* fs.makeDirectory(homePath);
+              yield* fs.writeFileString(
+                path.join(homePath, "models_cache.json"),
+                JSON.stringify({ fetched_at: fetchedAt }),
+              );
+              return yield* checkCodexProviderStatus(decodeCodexSettings({ binaryPath, homePath }));
+            }),
+          { concurrency: "unbounded" },
+        );
+        assert.deepEqual(
+          statuses.map((status) => status.auth.email),
+          ["personal@example.invalid", "work@example.invalid"],
+        );
+        assert.deepEqual(
+          statuses.map((status) => status.usageLimits?.windows.map((window) => window.usedPercent)),
+          [
+            [19, 20],
+            [67, 68],
+          ],
+        );
       }),
     );
 
@@ -4738,6 +4785,55 @@ it.layer(
   });
 
   describe("checkClaudeProviderStatus", () => {
+    it.effect.each(["sdk-windows", "empty-sdk", "custom-endpoint"] as const)(
+      "checks OAuth only when first-party SDK quota is missing (%s)",
+      (scenario) =>
+        Effect.gen(function* () {
+          const checkedAt = DateTime.formatIso(yield* DateTime.now);
+          const oauthWindows = [
+            { id: "seven_day", kind: "weekly", label: "Weekly", usedPercent: 79 } as const,
+          ];
+          const sdkHasWindows = scenario === "sdk-windows";
+          const status = yield* checkClaudeProviderStatus(
+            defaultClaudeSettings,
+            claudeCapabilities({
+              usage: {
+                rate_limits_available: true,
+                rate_limits: sdkHasWindows
+                  ? { five_hour: { utilization: 14, resets_at: null } }
+                  : null,
+              },
+              usageProbe: { outcome: sdkHasWindows ? "ok" : "missing-rate-limits", durationMs: 5 },
+            }),
+            {
+              ANTHROPIC_BASE_URL:
+                scenario === "custom-endpoint" ? "https://proxy.example.test" : "",
+            },
+            undefined,
+            BUNDLED_CLAUDE_MODEL_CATALOG,
+            undefined,
+            undefined,
+            {
+              instanceId: "sample-sub-a",
+              read: () =>
+                scenario === "empty-sdk"
+                  ? Effect.succeed({ outcome: "ok", limits: { checkedAt, windows: oauthWindows } })
+                  : Effect.die("OAuth fallback should not run."),
+            },
+          );
+          assert.deepEqual(
+            status.usageLimits?.windows.map(({ id, usedPercent }) => ({ id, usedPercent })),
+            scenario === "empty-sdk"
+              ? [{ id: "seven_day", usedPercent: 79 }]
+              : sdkHasWindows
+                ? [{ id: "five_hour", usedPercent: 14 }]
+                : [],
+          );
+        }).pipe(
+          Effect.provide(layerMockSpawner(() => ({ stdout: "2.1.0\n", stderr: "", code: 0 }))),
+        ),
+    );
+
     it.effect("adds models Claude Code reports that the catalog does not know", () =>
       Effect.gen(function* () {
         const status = yield* checkClaudeProviderStatus(

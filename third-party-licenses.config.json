@@ -1,6 +1,13 @@
 {
   "customNotices": [
     {
+      "bundles": ["desktop", "web"],
+      "license": "MIT",
+      "name": "Hugeicons Core Free Icons",
+      "sourceUrl": "https://github.com/hugeicons/hugeicons/tree/main/packages/core-free-icons",
+      "noticeFile": "apps/web/src/components/stardust-icons/LICENSE.hugeicons"
+    },
+    {
       "bundles": ["desktop", "mobile"],
       "license": "MIT",
       "name": "Apple Speech engine (adapted from @react-native-ai/apple)",

@@ -1,6 +1,6 @@
 import { QuotaNextRefill } from "./QuotaNextRefill";
 import "./limitsV9.css";
-import { CornerUpLeftIcon, RotateCwIcon } from "lucide-react";
+import { CornerUpLeftIcon, RotateCwIcon } from "~/components/stardust-icons";
 import { type ReactNode, useRef, useState } from "react";
 import {
   displayLimitWindows,

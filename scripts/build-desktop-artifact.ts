@@ -3877,6 +3877,19 @@ const buildDesktopArtifactUnlocked = Effect.fn("buildDesktopArtifactUnlocked")(f
     : resolveDesktopWebAssetBrand(appVersion);
   yield* applyWebBrandAssets(webAssetBrand, "apps/server/dist/client");
   yield* Effect.log(`[desktop-artifact] Applied ${webAssetBrand} web client branding.`);
+  // Keep the phone installation assets identical across desktop release channels.
+  for (const file of [
+    "manifest.webmanifest",
+    "apple-touch-icon.png",
+    "icon-192x192.png",
+    "icon-512x512.png",
+    "icon-maskable-512.png",
+  ]) {
+    yield* fs.copyFile(
+      path.join(repoRoot, "apps/web/public", file),
+      path.join(path.dirname(bundledClientEntry), file),
+    );
+  }
   yield* validateBundledClientAssets(path.dirname(bundledClientEntry));
 
   yield* fs.makeDirectory(path.join(stageAppDir, "apps/desktop"), { recursive: true });
@@ -3949,6 +3962,13 @@ const buildDesktopArtifactUnlocked = Effect.fn("buildDesktopArtifactUnlocked")(f
     },
     options.verbose,
   );
+
+  if (options.platform === "mac" && resolveDesktopUpdateChannel(appVersion) === "latest") {
+    yield* fs.copyFile(
+      path.join(repoRoot, "apps/desktop/prod-resources/icon.icns"),
+      path.join(stageResourcesDir, "icon.icns"),
+    );
+  }
 
   // electron-builder is filtering out stageResourcesDir directory in the AppImage for production
   const stageProdResourcesDir = path.join(stageAppDir, "apps/desktop/prod-resources");

@@ -1,3 +1,4 @@
+import * as Assistant from "../AssistantCheckpoint.ts";
 import { CODEX_SHARING_UNSUPPORTED } from "../../provider/CodexManagedErrors.ts";
 import { vi } from "vite-plus/test";
 import { historyResponseItems } from "@t3tools/provider-core/server/handoffBudget";
@@ -104,6 +105,7 @@ function makeTestAdapter(input: {
   readonly driver: ProviderDriverKind;
   readonly capabilities: OrchestrationV2ProviderCapabilities;
   readonly modelSelection: ModelSelection;
+  readonly signal?: (id: ThreadId, run: RunId) => Effect.Effect<boolean>;
   readonly responseByRunOrdinal: Readonly<Record<number, string>>;
   readonly responseByThreadId?: Readonly<Record<string, Readonly<Record<number, string>>>>;
   readonly capturedTurns: Ref.Ref<ReadonlyArray<CapturedTurn>>;
@@ -429,6 +431,7 @@ function makeTestAdapter(input: {
                     : input.cancelledRunOrdinals?.has(turnInput.runOrdinal)
                       ? "cancelled"
                       : "completed";
+              if (input.signal) yield* input.signal(turnInput.threadId, turnInput.runId);
               const response =
                 input.responseByThreadId?.[turnInput.threadId]?.[turnInput.runOrdinal] ??
                 input.responseByRunOrdinal[turnInput.runOrdinal] ??
@@ -5353,6 +5356,124 @@ describe("orchestration v2 provider switching", () => {
   );
 
   it.live.each([
+    ["codex", "on"],
+    ["claudeAgent", "on"],
+    ["codex", "off"],
+    ["claudeAgent", "off"],
+    ["claudeAgent", "busy"],
+  ] as const)("rotates the chief after a verified checkpoint on %s %s", ([driver, mode]) =>
+    Effect.gen(function* () {
+      let close: Orchestrator.OrchestratorV2Shape["closeChiefIssue"];
+      const cwd = yield* checkpointWorkspace("chief-" + driver);
+      const capturedTurns = yield* Ref.make<ReadonlyArray<CapturedTurn>>([]);
+      const modelSelection = driver === "codex" ? CODEX_MODEL_SELECTION : CLAUDE_MODEL_SELECTION;
+      const registry = ProviderAdapterRegistry.layerFromAdapters([
+        makeTestAdapter({
+          instanceId: modelSelection.instanceId,
+          driver: driver === "codex" ? CODEX_DRIVER : CLAUDE_DRIVER,
+          capabilities:
+            driver === "codex" ? CodexProviderCapabilitiesV2 : ClaudeProviderCapabilitiesV2,
+          modelSelection,
+          capturedTurns,
+          nativeThreadGeneration: yield* Ref.make(0),
+          backgroundWork: yield* Ref.make(mode === "busy"),
+          signal: (thread, run) => close(thread, run),
+          responseByRunOrdinal: { 1: "需要你等待吗？代号黄杨已核对。", 2: "请确认下一步？" },
+        }),
+      ]);
+      const firstRead = yield* Deferred.make<void>();
+      const id = ThreadId.make("thread:chief-" + driver);
+      yield* Effect.gen(function* () {
+        const orchestrator = yield* Orchestrator.OrchestratorV2;
+        close = orchestrator.closeChiefIssue;
+        const worker = yield* EffectWorker.OrchestrationEffectWorkerV2;
+        yield* orchestrator.dispatch({
+          type: "thread.create",
+          createdBy: "user",
+          creationSource: "web",
+          commandId: CommandId.make("chief:create"),
+          threadId: id,
+          projectId: ProjectId.make("project:chief"),
+          title: "Chief",
+          modelSelection,
+          runtimeMode: "approval-required",
+          interactionMode: "default",
+          branch: null,
+          worktreePath: cwd,
+        });
+        const send = Effect.fnUntraced(function* (text: string) {
+          yield* orchestrator.dispatch({
+            type: "message.dispatch",
+            createdBy: "user",
+            creationSource: "web",
+            commandId: CommandId.make("chief:" + text),
+            threadId: id,
+            messageId: MessageId.make("chief:" + text),
+            text,
+            context: { version: 1, records: [], chiefConversation: true },
+            attachments: [],
+            modelSelection,
+            dispatchMode: { type: "start_immediately" },
+            deliveryIntent: "auto",
+          });
+          yield* worker.drain();
+          return yield* waitForIdle(id);
+        });
+        const first = yield* send("保留代号黄杨");
+        assert.isTrue(Assistant.buildPage(first, true)?.closed);
+        // The completion reader holds the thread lock until its atomic save has finished.
+        if (mode !== "off") yield* Deferred.await(firstRead).pipe(Effect.timeout("5 seconds"));
+        const second = yield* send("新事项");
+        if (mode !== "on") {
+          assert.notEqual(second.runs[1]?.freshContext, true);
+          const [a, b] = yield* Ref.get(capturedTurns);
+          assert.equal(a!.providerThreadId, b!.providerThreadId);
+          if (mode === "off") assert.notInclude(b!.text, "t3_thread_search");
+          return;
+        }
+        assert.isTrue(second.runs[1]?.freshContext);
+        assert.isFalse(
+          second.turnItems.some(
+            (item) => item.type === "user_message" && item.freshContext === true,
+          ),
+        );
+        const third = yield* send("继续");
+        assert.notEqual(third.runs[2]?.freshContext, true);
+        assert.isTrue(third.messages.some((m) => m.text === "保留代号黄杨"));
+        const [a, b, c] = yield* Ref.get(capturedTurns);
+        assert.notEqual(a!.providerThreadId, b!.providerThreadId);
+        assert.notEqual(a!.nativeThreadId, b!.nativeThreadId);
+        assert.equal(b!.providerThreadId, c!.providerThreadId);
+        assert.include(b!.text, "黄杨");
+        assert.include(b!.text, "最近两轮");
+        assert.include(b!.text, "状态页");
+        assert.include(b!.text, "t3_thread_search");
+      }).pipe(
+        Effect.provide(
+          ProviderReplayHarness.layerWithRegistry({ name: "chief-" + driver }, registry, {
+            wrapProjectionStore: (store) => ({
+              ...store,
+              getThreadRecords: (threadId, fields, filter) =>
+                store
+                  .getThreadRecords(threadId, fields, filter)
+                  .pipe(
+                    Effect.tap(() =>
+                      fields.some((f) => f === "contextHandoffs") &&
+                      filter?.turnItemStatuses?.length === 3
+                        ? Deferred.succeed(firstRead, undefined)
+                        : Effect.void,
+                    ),
+                  ),
+            }),
+          }),
+        ),
+        Effect.provideService(Assistant.Checkpoints, mode !== "off"),
+        Effect.provideService(Assistant.Rotate, mode !== "off"),
+      );
+    }),
+  );
+
+  it.live.each([
     "immediately",
     "behind a running turn",
     "and recovers it after it breaks",
@@ -7387,15 +7508,19 @@ describe("orchestration v2 provider switching", () => {
   );
 });
 
-it.live.each([true, false])(
-  "quota fallback honors explicit enablement (%s) and keeps the original message",
-  (enabled) =>
+it.live(
+  "keeps a quota-limited run on its original instance despite an old fallback configuration",
+  () =>
     Effect.gen(function* () {
-      const cwd = yield* checkpointWorkspace("quota-fallback");
+      const cwd = yield* checkpointWorkspace("quota-limited-instance");
       const capturedTurns = yield* Ref.make<ReadonlyArray<CapturedTurn>>([]);
       const target = {
         ...CODEX_MODEL_SELECTION,
-        instanceId: ProviderInstanceId.make("codex-fallback-test"),
+        instanceId: ProviderInstanceId.make("codex-second-account"),
+      };
+      const legacySettings = {
+        providerFallbackEnabled: true,
+        providerFallbackChains: { [CODEX_MODEL_SELECTION.instanceId]: [target.instanceId] },
       };
       const registry = ProviderAdapterRegistry.layerFromAdapters([
         makeTestAdapter({
@@ -7417,7 +7542,7 @@ it.live.each([true, false])(
           driver: CODEX_DRIVER,
           capabilities: CodexProviderCapabilitiesV2,
           modelSelection: target,
-          responseByRunOrdinal: { 2: "Finished via configured fallback" },
+          responseByRunOrdinal: { 2: "Second account responded" },
           capturedTurns,
         }),
       ]);
@@ -7427,10 +7552,10 @@ it.live.each([true, false])(
         const eventSink = yield* EventSink.EventSinkV2;
         yield* orchestrator.dispatch({
           type: "thread.create",
-          commandId: CommandId.make("fallback:create"),
+          commandId: CommandId.make("quota-limited:create"),
           threadId,
           projectId,
-          title: "Quota fallback",
+          title: "Quota-limited account",
           modelSelection: CODEX_MODEL_SELECTION,
           runtimeMode: "full-access",
           interactionMode: "default",
@@ -7442,9 +7567,9 @@ it.live.each([true, false])(
         const afterSequence = yield* eventSink.latestSequence();
         yield* orchestrator.dispatch({
           type: "message.dispatch",
-          commandId: CommandId.make("fallback:send"),
+          commandId: CommandId.make("quota-limited:send"),
           threadId,
-          messageId: MessageId.make("fallback:message"),
+          messageId: MessageId.make("quota-limited:message"),
           text: "Keep these exact constraints",
           attachments: [],
           modelSelection: CODEX_MODEL_SELECTION,
@@ -7456,8 +7581,9 @@ it.live.each([true, false])(
           Stream.filter(
             ({ event }) =>
               event.type === "run.updated" &&
-              event.payload.ordinal === (enabled ? 2 : 1) &&
-              event.payload.status === (enabled ? "completed" : "failed"),
+              event.threadId === threadId &&
+              event.payload.ordinal === 1 &&
+              event.payload.status === "failed",
           ),
           Stream.take(1),
           Stream.runDrain,
@@ -7466,22 +7592,25 @@ it.live.each([true, false])(
         yield* worker.drain();
         const projection = yield* orchestrator.getThreadProjection(threadId);
         const turns = yield* Ref.get(capturedTurns);
-        assert.equal(projection.runs.length, enabled ? 2 : 1);
-        if (enabled) {
-          assert.equal(projection.runs[1]?.providerFallbackOfRunId, projection.runs[0]?.id);
-          assert.equal(projection.runs[1]?.providerInstanceId, target.instanceId);
-          assert.equal(
-            projection.messages.find((message) => message.id === projection.runs[1]?.userMessageId)
-              ?.text,
-            "Keep these exact constraints",
-          );
-          assert.isTrue(turns.at(-1)?.text.endsWith("Keep these exact constraints"));
-        }
+        assert.equal(projection.runs.length, 1);
+        assert.equal(projection.runs[0]?.status, "failed");
+        assert.equal(projection.runs[0]?.providerInstanceId, CODEX_MODEL_SELECTION.instanceId);
+        assert.equal(projection.thread.providerInstanceId, CODEX_MODEL_SELECTION.instanceId);
+        assert.deepEqual(
+          turns.map((turn) => turn.modelSelection.instanceId),
+          [CODEX_MODEL_SELECTION.instanceId],
+        );
+        assert.include(turns[0]!.text, "Keep these exact constraints");
+        assert.isTrue(
+          projection.turnItems.some(
+            (item) => item.type === "error" && item.failure?.class === "usage_limit",
+          ),
+        );
       }).pipe(
         Effect.provide(
           ProviderReplayHarness.layerWithRegistry(
             {
-              name: "quota-fallback",
+              name: "quota-limited-instance",
               runtimePolicyOverride: {
                 cwd,
                 approvalPolicy: "never",
@@ -7491,8 +7620,7 @@ it.live.each([true, false])(
             registry,
             {
               settingsOverrides: {
-                providerFallbackEnabled: enabled,
-                providerFallbackChains: { [CODEX_MODEL_SELECTION.instanceId]: [target.instanceId] },
+                ...legacySettings,
                 providerInstances: { [target.instanceId]: { driver: "codex", enabled: true } },
               },
             },

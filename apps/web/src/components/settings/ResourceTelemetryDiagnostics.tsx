@@ -13,7 +13,7 @@ import {
   MemoryStickIcon,
   ChevronDownIcon,
   ChevronRightIcon,
-} from "lucide-react";
+} from "~/components/stardust-icons";
 import type {
   BackgroundBooleanState,
   EnvironmentId,
@@ -65,6 +65,7 @@ import {
 } from "./ResourceTelemetryDiagnostics.logic";
 import { SettingsSection } from "./settingsLayout";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
+import { uiText } from "../../i18n";
 
 const HISTORY_WINDOWS = [
   { label: "5m", windowMs: 5 * 60_000, bucketMs: 15_000 },
@@ -944,7 +945,7 @@ function ResourceTelemetryDiagnosticsBody({
           gt("Send SIGKILL to process {pid}? This cannot be handled by the process.", {
             pid: process.identity.pid,
           }),
-          { variant: "destructive" },
+          { variant: "destructive", confirmLabel: uiText("Force quit") },
         );
       } catch (error) {
         clearSignaling();

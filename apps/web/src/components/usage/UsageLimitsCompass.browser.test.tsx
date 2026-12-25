@@ -139,7 +139,7 @@ function makePresentations(options?: { readonly allAmple?: boolean }) {
       ...base,
       instanceId: ProviderInstanceId.make("claude3"),
       driver: ProviderDriverKind.make("claudeAgent"),
-      displayName: "Claude 小号 3",
+      displayName: "Claude 示例乙",
       models: [
         { slug: "claude-opus-4-6", name: "Claude Opus 4.6", isCustom: false, isDefault: true },
       ],

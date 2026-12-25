@@ -15,7 +15,7 @@ import {
 } from "@t3tools/contracts";
 import { T, useGT, useMessages } from "gt-react";
 import { useRef, useState } from "react";
-import { Trash2Icon } from "lucide-react";
+import { Trash2Icon } from "~/components/stardust-icons";
 
 import { ensureLocalApi } from "../../localApi";
 import { useEnvironmentQuery } from "../../state/query";
@@ -25,6 +25,7 @@ import { Button } from "../ui/button";
 import { SettingsRow } from "./settingsLayout";
 import { ProviderAuthenticationSection } from "./ProviderAuthenticationSection";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
+import { uiText } from "../../i18n";
 
 interface ProviderSetupSectionProps {
   readonly environmentId: EnvironmentId;
@@ -36,6 +37,11 @@ interface ProviderSetupSectionProps {
   readonly enabled: boolean;
   readonly readOnly: boolean;
   readonly onEnable: () => void;
+}
+
+export function configuredBinaryPath(config: unknown): string {
+  if (config === null || typeof config !== "object" || !("binaryPath" in config)) return "";
+  return typeof config.binaryPath === "string" ? config.binaryPath.trim() : "";
 }
 
 export function readAntigravityAuthMethod(config: unknown): AntigravityAuthMethod {
@@ -206,6 +212,7 @@ function ProviderSetupActions({
         "Remove the downloaded Antigravity runtime from {environment}? Google sign-in and thread history are kept.",
         { environment: environmentLabel },
       ),
+      { confirmLabel: uiText("Remove") },
     );
     if (confirmed) {
       await runCommand(gt("Removing runtime"), () => removeInstall(target));

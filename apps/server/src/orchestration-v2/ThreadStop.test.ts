@@ -1,3 +1,4 @@
+import { routeToProject } from "./chiefRouting.ts";
 import { assert, it } from "@effect/vitest";
 import {
   CommandId,
@@ -132,12 +133,13 @@ const send = (threadId: ThreadId, text: string, type: "start_immediately" | "que
     });
   });
 
-const delegate = (parentThreadId: ThreadId, task: string) =>
+const delegate = (parentThreadId: ThreadId, task: string, other?: ProjectId) =>
   Effect.gen(function* () {
     const orchestrator = yield* Orchestrator.OrchestratorV2;
     const parentRun = (yield* orchestrator.getThreadProjection(parentThreadId)).runs.at(-1)!;
     yield* orchestrator.dispatch({
       type: "delegated_task.request",
+      ...(other ? routeToProject(other) : {}),
       commandId: CommandId.make(`delegate:${task}`),
       parentThreadId,
       parentRunId: parentRun.id,
@@ -193,7 +195,11 @@ it.effect.each([
       const parentThreadId = ThreadId.make(`thread:orphan-parent:${childState}`);
       yield* createWatchingThread(parentThreadId, 1);
       yield* send(parentThreadId, "parent", "start_immediately");
-      const childThreadId = yield* delegate(parentThreadId, "original task");
+      const childThreadId = yield* delegate(
+        parentThreadId,
+        "original task",
+        childState === "restart" ? ProjectId.make("project:other") : undefined,
+      );
       const parent = yield* orchestrator.getThreadProjection(parentThreadId);
       const child = yield* orchestrator.getThreadProjection(childThreadId);
       const original = parent.subagents[0]!;
@@ -546,7 +552,11 @@ it.effect.each(["run.interrupt", "thread.stop"] as const)(
       const parentThreadId = ThreadId.make("thread:stop-parent");
       yield* createWatchingThread(parentThreadId, 1);
       yield* send(parentThreadId, "first", "start_immediately");
-      const childThreadId = yield* delegate(parentThreadId, "child task");
+      const childThreadId = yield* delegate(
+        parentThreadId,
+        "child task",
+        ProjectId.make("project:other"),
+      );
       assert.isTrue(Exit.isFailure(yield* Effect.exit(watch(childThreadId, 2))));
       const grandchildThreadId = yield* delegate(childThreadId, "grandchild task");
       yield* send(childThreadId, "child follow-up", "queue_after_active");

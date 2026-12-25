@@ -1,6 +1,14 @@
 import { uiText as copy } from "~/i18n";
 // Apple-theme usage dashboard pieces (C77 + V9 dedicated Cost & Tokens pages).
-// One accent ramp on greys, real data only.
+import {
+  ChartNoAxesColumnIcon,
+  ChevronDownIcon,
+  CircleHelpIcon,
+  LineChartIcon,
+  SparklesIcon,
+} from "~/components/stardust-icons";
+import { usageChartFocus, usageCurve } from "./usageChart";
+import { UsageChartMarker, UsageRateArc } from "./UsageChartMarkers";
 import type { EnvironmentId, UsageProviderKind, UsageSummaryInput } from "@t3tools/contracts";
 import {
   enumerateHourStarts,
@@ -15,7 +23,15 @@ import {
   isModelCostUnknown,
   type MergedUsage,
 } from "@t3tools/shared/usageMerge";
-import { Fragment, useId, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import {
+  Fragment,
+  useId,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type ReactNode,
+  type KeyboardEvent,
+} from "react";
 
 import { observeResize } from "~/lib/observeResize";
 import { ProviderInstanceIcon } from "../chat/ProviderInstanceIcon";
@@ -932,6 +948,7 @@ export function V9SegControl<T extends string>({
   readonly options: readonly {
     readonly value: T;
     readonly label: string;
+    readonly icon?: ReactNode;
     readonly title?: string;
   }[];
   readonly onChange: (value: T) => void;
@@ -975,11 +992,12 @@ export function V9SegControl<T extends string>({
             data-on={active ? "true" : undefined}
             aria-pressed={active}
             aria-description={option.title}
+            aria-label={option.icon ? option.label : undefined}
             onClick={() => {
               if (!active) onChange(option.value);
             }}
           >
-            {option.label}
+            {option.icon ?? option.label}
           </button>
         );
       })}
@@ -1557,6 +1575,58 @@ interface V9CostDashboardProps {
   readonly heatmapReferenceTime?: string;
 }
 
+function handleChartKey(event: KeyboardEvent<SVGGElement>, activate: () => void) {
+  const target = event.currentTarget;
+  if (event.key === "Enter" || event.key === " ") {
+    event.preventDefault();
+    activate();
+    return;
+  }
+  if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
+  event.preventDefault();
+  const point =
+    event.key === "ArrowLeft" ? target.previousElementSibling : target.nextElementSibling;
+  if (point instanceof SVGGElement && point.hasAttribute("data-period")) point.focus();
+}
+
+function ProviderRibbon({
+  rows,
+  metric,
+  selected,
+  onSelect,
+}: {
+  readonly rows: readonly ProviderTotals[];
+  readonly metric: "cost" | "tokens";
+  readonly selected: UsageProviderKind | null;
+  readonly onSelect: (provider: UsageProviderKind | null) => void;
+}) {
+  const value = (row: ProviderTotals) => (metric === "cost" ? row.costUsd : row.totalTokens);
+  const total = rows.reduce((sum, row) => sum + value(row), 0);
+  if (!total) return null;
+  return (
+    <div data-ctv9="comp-ribbon">
+      {rows
+        .filter((row) => value(row) > 0)
+        .map((row) => {
+          const pct = (value(row) / total) * 100;
+          const isSelected = selected === row.provider;
+          return (
+            <button
+              key={row.provider}
+              type="button"
+              data-ctv9="comp-seg"
+              data-dim={selected !== null && !isSelected ? "true" : undefined}
+              style={{ flexGrow: pct, background: v9ProviderColor(row.provider) }}
+              aria-pressed={isSelected}
+              aria-label={`${usageSeriesLabel(row.provider)} ${pct.toFixed(1)}%`}
+              onClick={() => onSelect(isSelected ? null : row.provider)}
+            />
+          );
+        })}
+    </div>
+  );
+}
+
 /** V9 TAB 6: Dedicated Cost Page. */
 export function V9CostDashboard({
   merged,
@@ -1586,7 +1656,7 @@ export function V9CostDashboard({
   const text = useUiText();
   const areaGradId = useId();
   const [hoveredIndex, setHoveredIndex] = useState<number | null>(null);
-  const [insightOpen, setInsightOpen] = useState(true);
+  const [insightOpen, setInsightOpen] = useState(false);
   const [rankTab, setRankTab] = useState<"model" | "project" | "hour">("model");
   const [rankExpanded, setRankExpanded] = useState(false);
 
@@ -1650,11 +1720,15 @@ export function V9CostDashboard({
   const areaPoints = chartRows.map(
     (row, i) => [L + (i + 0.5) * slotW, B - (row.costUsd / maxV) * CH] as const,
   );
-  const areaLineD = areaPoints
-    .map((p, i) => `${i === 0 ? "M" : "L"} ${p[0].toFixed(2)} ${p[1].toFixed(2)}`)
-    .join(" ");
+  const areaLineD = usageCurve(areaPoints);
 
-  const hoveredRow = hoveredIndex === null ? undefined : chartRows[hoveredIndex];
+  const activeIndex = usageChartFocus(
+    periods,
+    chartRows.map((row) => row.costUsd),
+    hoveredIndex,
+    selectedPeriod,
+  );
+  const hoveredRow = chartRows[activeIndex];
   const readoutText = hoveredRow
     ? text("{period} · Est. {cost} · {tokens} tokens", {
         period: hoveredRow.label,
@@ -1685,7 +1759,6 @@ export function V9CostDashboard({
   const savedUsd = detailUsage.costQuality.cacheSavingsUsd;
   const origUsd = detailUsage.costUsd + savedUsd;
   const saveRate = origUsd > 0 ? Math.max(0, Math.min(1, savedUsd / origUsd)) : 0;
-  const saveDashOffset = (326.7 * (1 - saveRate)).toFixed(1);
   const cacheReadUsd = detailUsage.categoryCost.cacheRead;
   const freshInputUsd = detailUsage.categoryCost.input + detailUsage.categoryCost.cacheWrite;
   const outputUsd = detailUsage.categoryCost.output;
@@ -1763,64 +1836,84 @@ export function V9CostDashboard({
 
   return (
     <div data-ctv9-root data-v9-cost-page aria-busy={loading}>
-      <div data-ctv9="toolbar">
-        <div data-ctv9="toolbar-controls">
-          <V9SegControl
-            ariaLabel={text("Usage period")}
-            value={String(windowDays)}
-            options={periodOptions.map((opt) => ({
-              value: String(opt.days),
-              label: opt.label,
-              ...(opt.title ? { title: opt.title } : {}),
-            }))}
-            onChange={(next) => onSelectWindow(Number(next))}
-          />
-          <V9SegControl
-            ariaLabel={copy("Chart style")}
-            value={chartStyle}
-            options={[
-              { value: "bar", label: copy("Bar chart") },
-              { value: "area", label: copy("Area chart") },
-            ]}
-            onChange={onChangeChartStyle}
-          />
-        </div>
-      </div>
-
       <section data-ctv9="hero-chart-card" data-usage-card>
         <div data-ctv9="hero-top-row">
           <div>
             <div data-ctv9="hero-kicker">
               <span>{text("Estimated total cost")}</span>
-              <span data-ctv9="badge" data-tone="muted">
-                {scopePillText}
-              </span>
+              {selectedProvider !== null || selectedPeriod !== null ? (
+                <span data-ctv9="badge" data-tone="muted">
+                  {scopePillText}
+                </span>
+              ) : null}
             </div>
             <div data-ctv9="hero-big-num" data-ctv9-num>
               <UsageCount value={detailUsage.costUsd} format={formatUsd} />
+              {deltaPct !== null ? (
+                <span data-ctv9="hero-delta">
+                  {text("vs prior {period} {delta}", {
+                    period: periodSpanText,
+                    delta: `${deltaPct >= 0 ? "+" : "−"}${Math.abs(deltaPct).toFixed(1)}%`,
+                  })}
+                </span>
+              ) : null}
             </div>
             <div data-ctv9="hero-subline">
               <span data-ctv9="badge" data-tone="ok" data-ctv9-num>
                 {text("Cache saved {amount}", { amount: formatUsdCompact(savedUsd) })}
               </span>
               <span>
-                {deltaPct !== null
-                  ? `${text("vs prior {period} {delta}", {
-                      period: periodSpanText,
-                      delta: `${deltaPct >= 0 ? "+" : "−"}${Math.abs(deltaPct).toFixed(1)}%`,
-                    })} · `
-                  : ""}
                 {text("{count} active sessions", { count: formatCount(detailUsage.sessions) })}
-                {" · "}
-                {hourly
-                  ? text("Click a bar or provider row to drill down")
-                  : text("Click a day bar or provider row to drill down")}
               </span>
+              <span>{copy("Estimate based on public prices for these records")}</span>
             </div>
           </div>
           <div data-ctv9="hero-readout-actions">
+            <div data-ctv9="toolbar">
+              <div data-ctv9="toolbar-controls">
+                <V9SegControl
+                  ariaLabel={text("Usage period")}
+                  value={String(windowDays)}
+                  options={periodOptions.map((opt) => ({
+                    value: String(opt.days),
+                    label: opt.label,
+                    ...(opt.title ? { title: opt.title } : {}),
+                  }))}
+                  onChange={(next) => onSelectWindow(Number(next))}
+                />
+                <V9SegControl
+                  ariaLabel={copy("Chart style")}
+                  value={chartStyle}
+                  options={[
+                    {
+                      value: "area",
+                      label: copy("Area chart"),
+                      icon: <LineChartIcon size={15} aria-hidden />,
+                    },
+                    {
+                      value: "bar",
+                      label: copy("Bar chart"),
+                      icon: <ChartNoAxesColumnIcon size={15} aria-hidden />,
+                    },
+                  ]}
+                  onChange={onChangeChartStyle}
+                />
+              </div>
+            </div>
+
             <div data-ctv9="hero-readout-pill" data-ctv9-num data-usage-readout role="status">
-              {readoutText}
+              {hoveredRow ? (
+                <Tooltip>
+                  <TooltipTrigger render={<span aria-label={readoutText} />}>
+                    {hoveredRow.label} <b>{formatUsd(hoveredRow.costUsd)}</b>
+                  </TooltipTrigger>
+                  <TooltipPopup data-usage-portal side="top">
+                    {readoutText}
+                  </TooltipPopup>
+                </Tooltip>
+              ) : (
+                readoutText
+              )}
             </div>
             {selectedProvider !== null || selectedPeriod !== null ? (
               <button
@@ -1840,7 +1933,7 @@ export function V9CostDashboard({
         <svg
           data-ctv9="hero-chart-svg"
           viewBox="0 0 1040 184"
-          role="img"
+          role="group"
           aria-label={copy("Cost trend. Hover for period details.")}
           onMouseLeave={() => setHoveredIndex(null)}
         >
@@ -1849,7 +1942,14 @@ export function V9CostDashboard({
             const v = (i / 3) * maxV;
             return (
               <g key={i}>
-                <line x1={L} y1={y} x2={R} y2={y} stroke="var(--hair)" />
+                <line
+                  x1={L}
+                  y1={y}
+                  x2={R}
+                  y2={y}
+                  stroke="var(--hair)"
+                  strokeDasharray={i ? "2 3" : undefined}
+                />
                 <text
                   x={L - 8}
                   y={y + 3.5}
@@ -1877,6 +1977,15 @@ export function V9CostDashboard({
                     key={row.period}
                     data-ctv9="chart-col-g"
                     data-period={row.period}
+                    tabIndex={i === Math.max(0, activeIndex) ? 0 : -1}
+                    role="button"
+                    aria-pressed={sel}
+                    aria-label={`${row.label} · ${formatUsd(row.costUsd)}`}
+                    onFocus={() => setHoveredIndex(i)}
+                    onBlur={() => setHoveredIndex(null)}
+                    onKeyDown={(event) =>
+                      handleChartKey(event, () => onSelectPeriod(sel ? null : row.period))
+                    }
                     opacity={op}
                     onMouseEnter={() => setHoveredIndex(i)}
                     onClick={() => onSelectPeriod(sel ? null : row.period)}
@@ -1942,10 +2051,21 @@ export function V9CostDashboard({
                     key={row.period}
                     data-ctv9="chart-col-g"
                     data-period={row.period}
+                    tabIndex={i === Math.max(0, activeIndex) ? 0 : -1}
+                    role="button"
+                    aria-pressed={sel}
+                    aria-label={`${row.label} · ${formatUsd(row.costUsd)}`}
+                    onFocus={() => setHoveredIndex(i)}
+                    onBlur={() => setHoveredIndex(null)}
+                    onKeyDown={(event) =>
+                      handleChartKey(event, () => onSelectPeriod(sel ? null : row.period))
+                    }
                     onMouseEnter={() => setHoveredIndex(i)}
                     onClick={() => onSelectPeriod(sel ? null : row.period)}
                   >
-                    <circle cx={pt[0]} cy={pt[1]} r={sel ? 5 : 2.8} fill="var(--ac)" />
+                    {sel || areaPoints.length === 1 ? (
+                      <circle cx={pt[0]} cy={pt[1]} r={4} fill="var(--ac)" />
+                    ) : null}
                     <rect
                       x={pt[0] - slotW / 2}
                       y={T}
@@ -1971,6 +2091,13 @@ export function V9CostDashboard({
               })}
             </g>
           )}
+          {hoveredRow ? (
+            <UsageChartMarker
+              x={L + (activeIndex + 0.5) * slotW}
+              y={B - (hoveredRow.costUsd / maxV) * CH}
+              baseline={B}
+            />
+          ) : null}
         </svg>
       </section>
 
@@ -1987,27 +2114,12 @@ export function V9CostDashboard({
                 </>
               ) : null}
             </div>
-            {periodRows.length > 0 ? (
-              <div data-ctv9="comp-ribbon">
-                {periodRows.map((row) => {
-                  const pct = (row.costUsd / totalProviderCost) * 100;
-                  const col = v9ProviderColor(row.provider);
-                  const sel = selectedProvider === row.provider;
-                  const dim = selectedProvider !== null && !sel;
-                  return (
-                    <button
-                      key={row.provider}
-                      type="button"
-                      data-ctv9="comp-seg"
-                      data-dim={dim ? "true" : undefined}
-                      style={{ width: `${Math.max(1.5, pct).toFixed(1)}%`, background: col }}
-                      aria-label={`${usageSeriesLabel(row.provider)} ${pct.toFixed(1)}%`}
-                      onClick={() => onSelectProvider(sel ? null : row.provider)}
-                    />
-                  );
-                })}
-              </div>
-            ) : null}
+            <ProviderRibbon
+              rows={periodRows}
+              metric="cost"
+              selected={selectedProvider}
+              onSelect={onSelectProvider}
+            />
             <div data-ctv9="prov-list">
               {periodRows.map((row) => {
                 const pct = (row.costUsd / totalProviderCost) * 100;
@@ -2033,12 +2145,6 @@ export function V9CostDashboard({
                           count: formatCount(row.sessions),
                           share: `${pct.toFixed(1)}%`,
                         })}
-                      </div>
-                      <div data-ctv9="prov-bar-bg">
-                        <div
-                          data-ctv9="prov-bar-fill"
-                          style={{ width: `${Math.min(100, pct).toFixed(1)}%`, background: col }}
-                        />
                       </div>
                     </div>
                     <div>
@@ -2070,20 +2176,7 @@ export function V9CostDashboard({
             </div>
             <div data-ctv9="cost-savings-grid">
               <svg width={132} height={132} viewBox="0 0 132 132" aria-hidden>
-                <circle cx={66} cy={66} r={52} fill="none" stroke="var(--r0)" strokeWidth={11} />
-                <circle
-                  data-ctv9="cost-save-arc"
-                  cx={66}
-                  cy={66}
-                  r={52}
-                  fill="none"
-                  stroke="var(--ok)"
-                  strokeWidth={11}
-                  strokeLinecap="round"
-                  strokeDasharray={326.7}
-                  strokeDashoffset={saveDashOffset}
-                  transform="rotate(-90 66 66)"
-                />
+                <UsageRateArc rate={saveRate} kind="cost-save-arc" />
                 <text
                   x={66}
                   y={62}
@@ -2105,7 +2198,7 @@ export function V9CostDashboard({
                   <b data-ctv9-num>{formatUsd(cacheReadUsd)}</b>
                 </div>
                 <div data-ctv9="cost-split-row">
-                  <span data-ctv9="cost-split-label">{text("Fresh input spend")}</span>
+                  <span data-ctv9="cost-split-label">{copy("New input")}</span>
                   <b data-ctv9-num>{formatUsd(freshInputUsd)}</b>
                 </div>
                 <div data-ctv9="cost-split-row">
@@ -2137,14 +2230,14 @@ export function V9CostDashboard({
               onClick={() => setInsightOpen((open) => !open)}
             >
               <span data-ctv9="beui-insight-title">
-                <span data-ctv9="beui-insight-dot" aria-hidden />
-                <span>{text("Cost routing insight")}</span>
+                <SparklesIcon size={14} aria-hidden />
+                <span>
+                  {copy("Cache savings")} · {copy("View details")}
+                </span>
               </span>
-              <span data-ctv9="beui-insight-toggle">
-                {insightOpen ? copy("Show less") : copy("Expand")}
-              </span>
+              <ChevronDownIcon data-ctv9="beui-insight-toggle" size={14} aria-hidden />
             </button>
-            <div data-ctv9="beui-insight-body">
+            <div data-ctv9="beui-insight-body" aria-hidden={!insightOpen}>
               <div data-ctv9="beui-insight-inner">
                 {topModel
                   ? text(
@@ -2268,6 +2361,8 @@ export function V9CostDashboard({
 }
 
 interface V9TokensDashboardProps {
+  readonly previous?: MergedUsage | undefined;
+  readonly priorEnvironments?: readonly EnvironmentUsageStatus[];
   readonly merged: MergedUsage;
   readonly selectedEnvironments: readonly EnvironmentUsageStatus[];
   readonly environmentIds: ReadonlySet<EnvironmentId>;
@@ -2304,6 +2399,8 @@ function summarizeThroughputRate(
 /** V9 TAB 7: Dedicated Tokens Page. */
 export function V9TokensDashboard({
   merged,
+  previous,
+  priorEnvironments,
   selectedEnvironments,
   environmentIds,
   hiddenProviders,
@@ -2336,12 +2433,27 @@ export function V9TokensDashboard({
   const detailEnvs = scopeEnvironmentsByPeriod(scopedEnvs, selectedPeriod, hourly);
   const detailUsage = selectedPeriod === null ? providerScoped : mergeUsageEnvironments(detailEnvs);
 
+  const [rankTab, setRankTab] = useState<"model" | "project">("model");
+  const [formulaOpen, setFormulaOpen] = useState(false);
+  const prevTotal =
+    previous && selectedProvider !== null
+      ? priorEnvironments &&
+        mergeUsageEnvironments(
+          scopeUsageEnvironments(priorEnvironments, hiddenProviders, selectedProvider),
+        ).totalTokens
+      : previous?.totalTokens;
+  const deltaPct =
+    prevTotal !== undefined && prevTotal > 0 && selectedPeriod === null
+      ? ((detailUsage.totalTokens - prevTotal) / prevTotal) * 100
+      : null;
+  const periodSpanText =
+    windowDays === 1 ? copy("24 hours") : copy("{count} days", { count: windowDays });
+
   const cacheTok = detailUsage.cachedInputTokens;
   const freshTok = detailUsage.uncachedInputTokens + detailUsage.cacheCreationTokens;
   const outTok = detailUsage.outputTokens;
   const totalTok = detailUsage.totalTokens;
   const hitRate = cacheTok + freshTok > 0 ? cacheTok / (cacheTok + freshTok) : 0;
-  const hitDashOffset = (207.3 * (1 - hitRate)).toFixed(1);
 
   const L = 44;
   const R = 1024;
@@ -2375,7 +2487,13 @@ export function V9TokensDashboard({
       ? 1
       : Math.max(1, Math.ceil(chartRows.length / 8));
 
-  const hoveredRow = hoveredIndex === null ? undefined : chartRows[hoveredIndex];
+  const activeIndex = usageChartFocus(
+    periods,
+    chartRows.map((row) => row.total),
+    hoveredIndex,
+    selectedPeriod,
+  );
+  const hoveredRow = chartRows[activeIndex];
   const readoutText = hoveredRow
     ? text("{period} · Total {total} (Cache {cache} / Fresh {fresh} / Out {output})", {
         period: hoveredRow.label,
@@ -2397,7 +2515,7 @@ export function V9TokensDashboard({
   const ribbonTotal = Math.max(1, cacheTok + freshTok + outTok);
   const pC = (cacheTok / ribbonTotal) * 100;
   const pI = (freshTok / ribbonTotal) * 100;
-  const pO = Math.max(0, 100 - pC - pI);
+  const pO = (outTok / ribbonTotal) * 100;
 
   const provUsage =
     selectedPeriod === null
@@ -2421,56 +2539,76 @@ export function V9TokensDashboard({
   const sortedModels = sortModelsByTokens(detailUsage.models);
   const modelTokenSum = sortedModels.reduce((sum, m) => sum + m.totalTokens, 0) || 1;
   const visibleModels = rankExpanded ? sortedModels : sortedModels.slice(0, 6);
+  const byProject = rankTab === "project";
+  const projects = detailUsage.projects.toSorted((a, b) => b.totalTokens - a.totalTokens);
+  const rowCount = byProject ? projects.length : sortedModels.length;
 
   return (
     <div data-ctv9-root data-v9-tokens-page aria-busy={loading}>
-      <div data-ctv9="toolbar">
-        <div data-ctv9="toolbar-controls">
-          <V9SegControl
-            ariaLabel={text("Usage period")}
-            value={String(windowDays)}
-            options={periodOptions.map((opt) => ({
-              value: String(opt.days),
-              label: opt.label,
-              ...(opt.title ? { title: opt.title } : {}),
-            }))}
-            onChange={(next) => onSelectWindow(Number(next))}
-          />
-        </div>
-      </div>
-
       <section data-ctv9="hero-chart-card" data-usage-card>
         <div data-ctv9="hero-top-row">
           <div>
             <div data-ctv9="hero-kicker">
               <span>{text("Total tokens processed")}</span>
-              <span data-ctv9="badge" data-tone="muted">
-                {scopePillText}
-              </span>
+              {selectedProvider !== null || selectedPeriod !== null ? (
+                <span data-ctv9="badge" data-tone="muted">
+                  {scopePillText}
+                </span>
+              ) : null}
             </div>
             <div data-ctv9="hero-big-num" data-ctv9-num>
               <UsageCount value={totalTok} format={formatTokens} />
+              {deltaPct !== null ? (
+                <span data-ctv9="hero-delta">
+                  {text("vs prior {period} {delta}", {
+                    period: periodSpanText,
+                    delta: `${deltaPct >= 0 ? "+" : "−"}${Math.abs(deltaPct).toFixed(1)}%`,
+                  })}
+                </span>
+              ) : null}
             </div>
             <div data-ctv9="hero-subline">
               <span data-ctv9="badge" data-tone="ok" data-ctv9-num>
                 {text("Input cache hit {percent}", { percent: `${(hitRate * 100).toFixed(1)}%` })}
               </span>
               <span data-ctv9-num data-v9-tokens-subline>
-                {overallThroughputRate !== null ? (
-                  <>
-                    {text("Average throughput {rate} tok/s", {
+                {overallThroughputRate !== null
+                  ? text("Average throughput {rate} tok/s", {
                       rate: Math.round(overallThroughputRate),
-                    })}
-                    {" · "}
-                  </>
-                ) : null}
-                {text("Stacked: cache read / fresh input / output")}
+                    })
+                  : null}
               </span>
             </div>
           </div>
           <div data-ctv9="hero-readout-actions">
+            <div data-ctv9="toolbar">
+              <div data-ctv9="toolbar-controls">
+                <V9SegControl
+                  ariaLabel={text("Usage period")}
+                  value={String(windowDays)}
+                  options={periodOptions.map((opt) => ({
+                    value: String(opt.days),
+                    label: opt.label,
+                    ...(opt.title ? { title: opt.title } : {}),
+                  }))}
+                  onChange={(next) => onSelectWindow(Number(next))}
+                />
+              </div>
+            </div>
+
             <div data-ctv9="hero-readout-pill" data-ctv9-num data-usage-readout role="status">
-              {readoutText}
+              {hoveredRow ? (
+                <Tooltip>
+                  <TooltipTrigger render={<span aria-label={readoutText} />}>
+                    {hoveredRow.label} <b>{formatTokens(hoveredRow.total)}</b>
+                  </TooltipTrigger>
+                  <TooltipPopup data-usage-portal side="top">
+                    {readoutText}
+                  </TooltipPopup>
+                </Tooltip>
+              ) : (
+                readoutText
+              )}
             </div>
             {selectedProvider !== null || selectedPeriod !== null ? (
               <button
@@ -2490,7 +2628,7 @@ export function V9TokensDashboard({
         <svg
           data-ctv9="hero-chart-svg"
           viewBox="0 0 1040 184"
-          role="img"
+          role="group"
           aria-label={hourly ? copy("Hourly tokens") : copy("Daily tokens.")}
           onMouseLeave={() => setHoveredIndex(null)}
         >
@@ -2499,7 +2637,14 @@ export function V9TokensDashboard({
             const v = (i / 3) * maxV;
             return (
               <g key={i}>
-                <line x1={L} y1={y} x2={R} y2={y} stroke="var(--hair)" />
+                <line
+                  x1={L}
+                  y1={y}
+                  x2={R}
+                  y2={y}
+                  stroke="var(--hair)"
+                  strokeDasharray={i ? "2 3" : undefined}
+                />
                 <text
                   x={L - 8}
                   y={y + 3.5}
@@ -2534,6 +2679,15 @@ export function V9TokensDashboard({
                   key={row.period}
                   data-ctv9="chart-col-g"
                   data-period={row.period}
+                  tabIndex={i === Math.max(0, activeIndex) ? 0 : -1}
+                  role="button"
+                  aria-pressed={sel}
+                  aria-label={`${row.label} · ${formatTokens(row.total)}`}
+                  onFocus={() => setHoveredIndex(i)}
+                  onBlur={() => setHoveredIndex(null)}
+                  onKeyDown={(event) =>
+                    handleChartKey(event, () => onSelectPeriod(sel ? null : row.period))
+                  }
                   opacity={op}
                   onMouseEnter={() => setHoveredIndex(i)}
                   onClick={() => onSelectPeriod(sel ? null : row.period)}
@@ -2565,6 +2719,12 @@ export function V9TokensDashboard({
               );
             })}
           </g>
+          {hoveredRow ? (
+            <UsageChartMarker
+              x={L + (activeIndex + 0.5) * slotW}
+              y={B - (hoveredRow.total / maxV) * CH}
+            />
+          ) : null}
         </svg>
 
         <div data-ctv9="tok-legend">
@@ -2574,7 +2734,7 @@ export function V9TokensDashboard({
           </span>
           <span data-ctv9="tok-legend-item">
             <i data-ctv9="tok-legend-swatch" data-layer="fresh" />
-            {text("Fresh input")}
+            {copy("New input")}
           </span>
           <span data-ctv9="tok-legend-item">
             <i data-ctv9="tok-legend-swatch" data-layer="output" />
@@ -2587,44 +2747,25 @@ export function V9TokensDashboard({
         <section data-ctv9="card" data-layout="col-between" data-usage-card>
           <div>
             <div data-ctv9="card-title">
-              <span>{text("Input cache hit gauge & mix")}</span>
+              <span>{text("Input cache hit rate")}</span>
               <span data-ctv9="spacer" />
-              <span data-ctv9="badge" data-tone="muted">
-                {text("Normalized input")}
-              </span>
             </div>
             <div data-ctv9="tok-gauge-row">
-              <svg width={164} height={96} viewBox="0 0 164 96" aria-hidden>
-                <path
-                  d="M 16 82 A 66 66 0 0 1 148 82"
-                  fill="none"
-                  stroke="var(--r0)"
-                  strokeWidth={12}
-                  strokeLinecap="round"
-                />
-                <path
-                  data-ctv9="tok-cache-arc"
-                  d="M 16 82 A 66 66 0 0 1 148 82"
-                  fill="none"
-                  stroke="var(--ac)"
-                  strokeWidth={12}
-                  strokeLinecap="round"
-                  strokeDasharray={207.3}
-                  strokeDashoffset={hitDashOffset}
-                />
+              <svg width={132} height={132} viewBox="0 0 132 132" aria-hidden>
+                <UsageRateArc rate={hitRate} kind="tok-cache-arc" />
                 <text
-                  x={82}
-                  y={65}
+                  x={66}
+                  y={62}
                   textAnchor="middle"
-                  fontSize="23"
+                  fontSize="18"
                   fontWeight={750}
                   fill="var(--fg)"
                   data-ctv9-num
                 >
                   {`${(hitRate * 100).toFixed(1)}%`}
                 </text>
-                <text x={82} y={82} textAnchor="middle" fontSize="10.5" fill="var(--fg-2)">
-                  {text("Input cache hit rate")}
+                <text x={66} y={79} textAnchor="middle" fontSize="10.5" fill="var(--fg-2)">
+                  {text("Hit rate")}
                 </text>
               </svg>
               <div data-ctv9="tok-split-list">
@@ -2633,42 +2774,65 @@ export function V9TokensDashboard({
                   <b data-ctv9-num>{formatTokens(cacheTok)}</b>
                 </div>
                 <div data-ctv9="cost-split-row">
-                  <span data-ctv9="cost-split-label">{text("Fresh input")}</span>
+                  <span data-ctv9="cost-split-label">{copy("New input")}</span>
                   <b data-ctv9-num>{formatTokens(freshTok)}</b>
                 </div>
                 <div data-ctv9="cost-split-row">
                   <span data-ctv9="cost-split-label">{text("Model output")}</span>
                   <b data-ctv9-num>{formatTokens(outTok)}</b>
                 </div>
+                <div data-ctv9="cost-split-divider" />
+                <div data-ctv9="cost-split-orig">
+                  <span>{copy("Input")}</span>
+                  <b data-ctv9-num>{formatTokens(cacheTok + freshTok)}</b>
+                </div>
               </div>
             </div>
-            <div data-ctv9="comp-ribbon" aria-hidden>
-              {pC > 0 ? (
-                <div
-                  data-ctv9="comp-seg"
-                  data-static="true"
-                  style={{ width: `${pC.toFixed(1)}%`, background: "var(--ac)" }}
-                />
-              ) : null}
-              {pI > 0 ? (
-                <div
-                  data-ctv9="comp-seg"
-                  data-static="true"
-                  style={{ width: `${pI.toFixed(1)}%`, background: "var(--ac-2)" }}
-                />
-              ) : null}
-              {pO > 0 ? (
-                <div
-                  data-ctv9="comp-seg"
-                  data-static="true"
-                  style={{ width: `${pO.toFixed(1)}%`, background: "var(--ac-3)" }}
-                />
-              ) : null}
-            </div>
-            <div data-ctv9="tok-formula">
-              {text("Input cache hit rate = ")}
-              <code>{text("cache read ÷ (cache read + fresh input)")}</code>
-              {text(", excluding output tokens to reflect context reuse.")}
+            <div data-ctv9="beui-insight" data-open={formulaOpen ? "true" : undefined}>
+              <button
+                type="button"
+                data-ctv9="beui-insight-head"
+                aria-expanded={formulaOpen}
+                onClick={() => setFormulaOpen((open) => !open)}
+              >
+                <span data-ctv9="beui-insight-title">
+                  <CircleHelpIcon size={14} aria-hidden />
+                  {text("Input cache hit rate")} · {copy("View details")}
+                </span>
+                <ChevronDownIcon data-ctv9="beui-insight-toggle" size={14} aria-hidden />
+              </button>
+              <div data-ctv9="beui-insight-body" aria-hidden={!formulaOpen}>
+                <div data-ctv9="beui-insight-inner">
+                  <div data-ctv9="comp-ribbon" aria-hidden>
+                    {pC > 0 ? (
+                      <div
+                        data-ctv9="comp-seg"
+                        data-static="true"
+                        style={{ width: `${pC.toFixed(1)}%`, background: "var(--ac)" }}
+                      />
+                    ) : null}
+                    {pI > 0 ? (
+                      <div
+                        data-ctv9="comp-seg"
+                        data-static="true"
+                        style={{ width: `${pI.toFixed(1)}%`, background: "var(--ac-2)" }}
+                      />
+                    ) : null}
+                    {pO > 0 ? (
+                      <div
+                        data-ctv9="comp-seg"
+                        data-static="true"
+                        style={{ width: `${pO.toFixed(1)}%`, background: "var(--ac-3)" }}
+                      />
+                    ) : null}
+                  </div>
+                  <div data-ctv9="tok-formula">
+                    {text("Input cache hit rate = ")}
+                    <code>{text("cache read ÷ (cache read + fresh input)")}</code>
+                    {text(", excluding output tokens to reflect context reuse.")}
+                  </div>
+                </div>
+              </div>
             </div>
           </div>
         </section>
@@ -2678,6 +2842,12 @@ export function V9TokensDashboard({
             <span>{text("Provider throughput & I/O ratio")}</span>
             <span data-ctv9="card-sub">{text("Select a row to filter stacked chart")}</span>
           </div>
+          <ProviderRibbon
+            rows={provRows}
+            metric="tokens"
+            selected={selectedProvider}
+            onSelect={onSelectProvider}
+          />
           <TooltipProvider delay={0}>
             <div data-ctv9="prov-list">
               {provRows.map((row) => {
@@ -2689,7 +2859,7 @@ export function V9TokensDashboard({
                 const ioSum = Math.max(1, row.cachedInputTokens + freshProvTok + row.outputTokens);
                 const cP = (row.cachedInputTokens / ioSum) * 100;
                 const oP = (row.outputTokens / ioSum) * 100;
-                const iP = Math.max(0, 100 - cP - oP);
+                const iP = (freshProvTok / ioSum) * 100;
                 const provRate = summarizeThroughputRate(
                   visibleThroughput.filter((entry) => usageSeries(entry.provider) === row.provider),
                 );
@@ -2735,35 +2905,35 @@ export function V9TokensDashboard({
                           </Tooltip>
                         )}
                       </div>
-                      <div data-ctv9="prov-bar-bg">
-                        <div
-                          data-ctv9="prov-bar-fill"
-                          style={{ width: `${Math.min(100, sh).toFixed(1)}%`, background: col }}
-                        />
-                      </div>
                     </div>
-                    <div>
-                      <div data-ctv9="prov-io-label">{text("Cache / In / Out")}</div>
-                      <div data-ctv9="io-ratio-bar" aria-hidden>
-                        {cP > 0 ? (
-                          <span style={{ width: `${cP.toFixed(0)}%`, background: col }} />
-                        ) : null}
-                        {iP > 0 ? (
-                          <span
-                            style={{
-                              width: `${Math.max(4, iP).toFixed(0)}%`,
-                              background: "var(--ac-2)",
-                            }}
-                          />
-                        ) : null}
-                        {oP > 0 ? (
-                          <span
-                            style={{
-                              width: `${Math.max(4, oP).toFixed(0)}%`,
-                              background: "var(--fg-2)",
-                            }}
-                          />
-                        ) : null}
+                    <div data-ctv9="prov-trend">
+                      <V9ProviderSparkline
+                        values={providerTimeSeries(merged, periods, row.provider, hourly, "tokens")}
+                        color={col}
+                      />
+                      <div data-ctv9="prov-ratio">
+                        <div data-ctv9="prov-io-label">{text("Cache / In / Out")}</div>
+                        <div data-ctv9="io-ratio-bar" aria-hidden>
+                          {cP > 0 ? (
+                            <span style={{ width: `${cP}%`, background: "var(--ac)" }} />
+                          ) : null}
+                          {iP > 0 ? (
+                            <span
+                              style={{
+                                width: `${iP}%`,
+                                background: "var(--ac-2)",
+                              }}
+                            />
+                          ) : null}
+                          {oP > 0 ? (
+                            <span
+                              style={{
+                                width: `${oP}%`,
+                                background: "var(--ac-3)",
+                              }}
+                            />
+                          ) : null}
+                        </div>
                       </div>
                     </div>
                     <div data-ctv9="prov-right">
@@ -2793,32 +2963,65 @@ export function V9TokensDashboard({
 
         <section data-ctv9="card" data-usage-card>
           <div data-ctv9="card-title">
-            <span>{text("Token details by model")}</span>
-            <span data-ctv9="card-sub">
-              {hourly
-                ? text("24 hours · Exact same-source aggregation")
-                : text("{count} days · Exact same-source aggregation", { count: windowDays })}
-            </span>
+            <span>{copy("Usage breakdown")}</span>
+            <span data-ctv9="spacer" />
+            <V9SegControl
+              ariaLabel={copy("Usage breakdown")}
+              value={rankTab}
+              options={[
+                { value: "model", label: copy("By model") },
+                { value: "project", label: copy("By project.") },
+              ]}
+              onChange={(next) => {
+                setRankTab(next);
+                setRankExpanded(false);
+              }}
+            />
           </div>
           <table data-ctv9="rank-table">
             <thead>
               <tr>
                 <th data-col="rank">#</th>
-                <th>{copy("Model")}</th>
+                <th>{byProject ? copy("Project") : copy("Model")}</th>
                 <th data-align="right">{text("Total tokens")}</th>
-                <th data-align="right">{text("Hit rate")}</th>
+                {!byProject ? <th data-align="right">{text("Hit rate")}</th> : null}
                 <th data-align="right" data-col="share-tok">
                   {copy("Share")}
                 </th>
               </tr>
             </thead>
             <tbody>
-              {visibleModels.length === 0 ? (
+              {rowCount === 0 ? (
                 <tr>
-                  <td colSpan={5} data-ctv9="rank-empty">
+                  <td colSpan={byProject ? 4 : 5} data-ctv9="rank-empty">
                     {copy("No usage in this period")}
                   </td>
                 </tr>
+              ) : byProject ? (
+                (rankExpanded ? projects : projects.slice(0, 6)).map((project, idx) => (
+                  <tr data-static="true" key={project.key}>
+                    <td data-ctv9="rank-idx" data-ctv9-num>
+                      {String(idx + 1).padStart(2, "0")}
+                    </td>
+                    <td>
+                      <span data-ctv9="rank-name-cell">
+                        <b>
+                          {project.kind === "project"
+                            ? project.title
+                            : project.kind === "unlinked"
+                              ? copy("Outside Stardust conversations")
+                              : copy("Not reported by this server.")}
+                        </b>
+                      </span>
+                    </td>
+                    <td data-align="right" data-ctv9-num>
+                      <b>{formatTokens(project.totalTokens)}</b>
+                    </td>
+                    <td data-align="right" data-ctv9-num>
+                      {formatPercent(totalTok > 0 ? project.totalTokens / totalTok : 0)}
+                    </td>
+                  </tr>
+                ))
               ) : (
                 visibleModels.map((model, idx) => {
                   const key = `${model.provider}:${model.model}`;
@@ -2868,7 +3071,7 @@ export function V9TokensDashboard({
               )}
             </tbody>
           </table>
-          {sortedModels.length > 6 ? (
+          {rowCount > 6 ? (
             <button
               type="button"
               data-ctv9="rank-more-btn"
@@ -2877,7 +3080,7 @@ export function V9TokensDashboard({
             >
               {rankExpanded
                 ? copy("Show less")
-                : copy("Show all · {count} more", { count: sortedModels.length - 6 })}
+                : copy("Show all · {count} more", { count: rowCount - 6 })}
             </button>
           ) : null}
         </section>

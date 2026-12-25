@@ -9,12 +9,7 @@ import {
   type ResolvedKeybindingsConfig,
   MODEL_PICKER_JUMP_KEYBINDING_COMMANDS,
 } from "@t3tools/contracts";
-import {
-  isReasoningControl,
-  selectableProviderOptionChoices,
-} from "@t3tools/client-runtime/model-traits";
 import { resolveSelectableModel } from "@t3tools/shared/model";
-import { makeWindow } from "@t3tools/shared/usageFormat";
 import { useAtomValue } from "@effect/atom-react";
 import {
   formatProviderUpdateRequiredNotice,
@@ -35,12 +30,6 @@ import {
 } from "react";
 import { ModelListRow } from "./ModelListRow";
 import { ModelPickerSidebar, type ModelPickerTabId } from "./ModelPickerSidebar";
-import {
-  computeModelPickerTags,
-  modelPickerQuotaInfo,
-  resolveModelPickerRowMeta,
-} from "./modelPickerQuota";
-import { useUsage } from "../../state/usage";
 import { useProviderWorkspaceSnapshotRefresh } from "./useProviderWorkspaceSnapshotRefresh";
 import { getProviderStatusMessage, hasProviderSetup } from "./ProviderStatusBanner";
 import {
@@ -156,7 +145,6 @@ function adjacentModelPickerProvider(input: {
 }): ModelPickerTabId {
   const providers: Array<ModelPickerTabId> = [
     "favorites",
-    "all",
     ...input.entries
       .filter(
         (entry) =>
@@ -179,25 +167,6 @@ function adjacentModelPickerProvider(input: {
 const EMPTY_MODEL_JUMP_LABELS = new Map<string, string>();
 const MODEL_LIST_ESTIMATED_ITEM_SIZE = 34;
 const VIRTUALIZE_THRESHOLD = 48;
-
-function resolveModelTierCount(
-  entry: ProviderInstanceEntry | undefined,
-  slug: string,
-): number | null {
-  if (!entry) return null;
-  const serverModel =
-    entry.models.find((item) => item.slug === slug) ??
-    entry.snapshot.models.find((item) => item.slug === slug);
-  const descriptors = serverModel?.capabilities?.optionDescriptors;
-  if (!descriptors || descriptors.length === 0) return null;
-  const reasoning = descriptors.find(
-    (descriptor): descriptor is Extract<typeof descriptor, { type: "select" }> =>
-      descriptor.type === "select" && isReasoningControl(descriptor),
-  );
-  if (!reasoning) return null;
-  const choices = selectableProviderOptionChoices(reasoning);
-  return choices.length >= 2 ? choices.length : null;
-}
 
 function V9SearchIcon() {
   return (
@@ -484,17 +453,18 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
       modelOptionsByInstance.get(props.activeInstanceId) ?? [],
     );
   const [selectedInstanceId, setSelectedInstanceId] = useState<ModelPickerTabId>(() => {
-    if (
-      props.lockedProvider !== null ||
-      activeInstanceHasSelectableUnavailableModel ||
-      activeInstanceNeedsSetup
-    ) {
+    if (activeInstanceHasSelectableUnavailableModel || activeInstanceNeedsSetup) {
       return props.activeInstanceId;
     }
+    // B+ opens on 「常用」 whenever it holds a model this conversation can switch to.
     const hasPickableFavorite = favorites.some((favorite) => {
       const entry = instanceEntries.find((entry) => entry.instanceId === favorite.provider);
       return (
         entry !== undefined &&
+        (props.lockedProvider === null ||
+          (entry.driverKind === props.lockedProvider &&
+            (!props.lockedContinuationGroupKey ||
+              entry.continuationGroupKey === props.lockedContinuationGroupKey))) &&
         (modelOptionsByInstance.get(favorite.provider) ?? []).some(
           (option) =>
             option.slug === favorite.model &&
@@ -665,27 +635,6 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
 
   const isLocked = lockedProvider !== null;
   const isSearching = searchQuery.trim().length > 0;
-  const [nowMs] = useState(() => Date.now());
-  // Day-stable 30d window shares the default UsagePage cache (60s staleTimeMs) so opening the picker never rescans.
-  const [usageWindow] = useState(() => makeWindow(30));
-  const usageEnvironmentIds = props.environmentId
-    ? new Set<EnvironmentId>([props.environmentId])
-    : null;
-  const { merged: usageSummary } = useUsage(usageWindow, usageEnvironmentIds);
-  const quotaByInstanceId = new Map(
-    instanceEntries.map((entry) => [entry.instanceId, modelPickerQuotaInfo(entry.snapshot, nowMs)]),
-  );
-  const modelTagsByKey = computeModelPickerTags({
-    models: flatModels.map((model) => ({
-      key: modelPickerModelKey(model.instanceId, model.slug),
-      instanceId: model.instanceId,
-      driverKind: model.driverKind,
-      slug: model.slug,
-      isUnavailable: model.isUnavailable,
-    })),
-    modelUnitPrices: usageSummary.modelUnitPrices,
-    throughput: usageSummary.throughput.byModel,
-  });
   const lockedDisabledInstanceIds = (() => {
     if (!isLocked) {
       return undefined;
@@ -864,7 +813,6 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
     modelJumpLabelByKey,
     activeModelKey,
     selectedModelKeySet,
-    modelTagsByKey,
   };
 
   const onWindowKeyDown = (event: globalThis.KeyboardEvent) => {
@@ -981,7 +929,9 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
         >
           <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
             {/* V9 Spotlight Neutral Search Box — ZERO orange focus border */}
-            <div data-v9-mp-search>
+            {/* B+ opens on the icon strip; the search field stays focused for typing and shows
+                only once there is a query. */}
+            <div data-v9-mp-search data-idle={searchQuery.length === 0 ? "" : undefined}>
               <V9SearchIcon />
               <ComboboxPrimitive.Input
                 ref={searchInputRef}
@@ -1086,7 +1036,6 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
                 onFocusSearch={focusSearchInput}
                 instanceEntries={sidebarInstanceEntries}
                 showFavorites
-                showAll
                 {...(selectableUnavailableInstanceIds ? { selectableUnavailableInstanceIds } : {})}
                 {...(lockedDisabledInstanceIds
                   ? {
@@ -1098,6 +1047,13 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
               />
             )}
 
+            {isSearching ? null : (
+              <div data-v9-mp-section="">
+                {selectedInstanceId === "favorites" || selectedInstanceId === "all"
+                  ? uiText("Frequent")
+                  : (entryByInstanceId.get(selectedInstanceId)?.displayName ?? "")}
+              </div>
+            )}
             <ModelPickerList
               listRef={modelListRef}
               itemKeys={filteredItemKeys}
@@ -1123,14 +1079,7 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
                 if (!model) {
                   return null;
                 }
-                const entry = entryByInstanceId.get(model.instanceId);
-                const quota = quotaByInstanceId.get(model.instanceId) ?? null;
-                const rowMeta = resolveModelPickerRowMeta({
-                  quota,
-                  tag: modelTagsByKey.get(modelKey),
-                  text: uiText,
-                });
-                const tierCount = resolveModelTierCount(entry, model.slug);
+                // Rows are the icon and the name only: quota lives in the capsule, levels in 推理.
                 const disabledReason =
                   getModelDisabledReason?.(model.instanceId, model.slug) ?? null;
                 return (
@@ -1153,13 +1102,11 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
                         : modelKey === activeModelKey
                     }
                     favoriteStarOnHover={selectedInstanceId === "favorites" && !isSearching}
+                    showProviderIcon={selectedInstanceId === "favorites" || isSearching}
                     showInstanceBadge={badgedInstanceIds.has(model.instanceId)}
                     showNewBadge={model.badge === "new"}
                     unavailable={model.isUnavailable === true}
                     jumpLabel={modelJumpLabelByKey.get(modelKey) ?? null}
-                    tierCount={tierCount}
-                    quotaLabel={rowMeta?.label ?? null}
-                    quotaLow={rowMeta?.low ?? false}
                     disabledReason={disabledReason}
                     onToggleFavorite={toggleFavorite}
                   />

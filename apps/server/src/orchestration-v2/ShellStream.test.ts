@@ -168,6 +168,12 @@ describe("omitIdleSubagentShells", () => {
       ...overrides,
     });
 
+  it("retains an idle routed child for its project row after reconnect", () => {
+    const child = row("routed", "root");
+    const routed = { ...child, lineage: { ...child.lineage, routedToProject: true as const } };
+    expect(omitIdleSubagentShells([child, routed])).toEqual([routed]);
+  });
+
   it("drops idle leaf children but keeps live ones and the middle of nested chains", () => {
     const threads = [
       row("root", null),

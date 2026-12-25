@@ -42,11 +42,11 @@
   visibility: hidden;
   transform: translateY(6px);
   transition:
-    opacity 160ms cubic-bezier(0.4, 0, 0.2, 1),
-    transform 160ms cubic-bezier(0.4, 0, 0.2, 1),
-    left 180ms cubic-bezier(0.22, 1, 0.36, 1),
-    background-color 140ms ease,
-    color 140ms ease,
+    opacity var(--motion-swap) var(--motion-ease-standard),
+    transform var(--motion-swap) var(--motion-ease-standard),
+    left var(--motion-exit) var(--motion-ease-standard),
+    background-color var(--motion-swap) var(--motion-ease-standard),
+    color var(--motion-swap) var(--motion-ease-standard),
     visibility 0s 160ms;
 }
 @supports not ((-webkit-backdrop-filter: blur(1px)) or (backdrop-filter: blur(1px))) {
@@ -61,8 +61,8 @@
   transform: none;
   transition-duration: 180ms, 180ms, 180ms, 140ms, 140ms, 0s;
   transition-timing-function:
-    cubic-bezier(0.22, 1, 0.36, 1), cubic-bezier(0.22, 1, 0.36, 1), cubic-bezier(0.22, 1, 0.36, 1),
-    ease, ease, linear;
+    var(--motion-ease-standard), var(--motion-ease-standard), var(--motion-ease-standard), ease,
+    ease, linear;
 }
 .scroll-end-button:hover {
   color: var(--foreground);
@@ -102,9 +102,9 @@
 .plan-capsule,
 .plan-summary {
   --plan-width: 440px;
-  --plan-ease-open: cubic-bezier(0.32, 0.72, 0, 1);
-  --plan-ease-close: cubic-bezier(0.4, 0, 0.2, 1);
-  --plan-ease-swap: cubic-bezier(0.22, 1, 0.36, 1);
+  --plan-ease-open: var(--motion-ease-standard);
+  --plan-ease-close: var(--motion-ease-exit);
+  --plan-ease-swap: var(--motion-ease-standard);
   --plan-open: 360ms;
   --plan-close: 240ms;
   --plan-detail-open: 320ms;
@@ -402,10 +402,10 @@
   line-height: 20px;
 }
 .plan-title[data-swapping="true"] .plan-title-in {
-  animation: plan-title-in 300ms var(--plan-ease-swap) both;
+  animation: plan-title-in var(--motion-expand) var(--plan-ease-swap) both;
 }
 .plan-title-out {
-  animation: plan-title-out 200ms var(--plan-ease-close) both;
+  animation: plan-title-out var(--motion-enter) var(--plan-ease-close) both;
 }
 @keyframes plan-title-in {
   from {
@@ -425,7 +425,7 @@
   border-radius: 999px;
   background: var(--secondary);
   color: var(--plan-muted);
-  font-size: 11px;
+  font-size: 12px;
   line-height: 18px;
   white-space: nowrap;
 }
@@ -611,11 +611,11 @@ button.plan-stage-row:hover {
 .plan-detail-body {
   padding: 2px 0 6px;
   opacity: 0;
-  transition: opacity var(--plan-fade-out) ease;
+  transition: opacity var(--plan-fade-out) var(--motion-ease-standard);
 }
 .plan-stage[data-open="true"] .plan-detail-body {
   opacity: 1;
-  transition: opacity var(--plan-fade-in) ease 40ms;
+  transition: opacity var(--plan-fade-in) var(--motion-ease-standard) 40ms;
 }
 /* A stage's operations scroll inside a fixed window instead of growing the panel. */
 .plan-operations {
@@ -751,8 +751,8 @@ html[data-theme-id="porcelain"] .plan-shadow {
 
 /* History row: the finished plan, one line, openable. */
 .plan-summary {
-  --plan-ease-open: cubic-bezier(0.32, 0.72, 0, 1);
-  --plan-ease-close: cubic-bezier(0.4, 0, 0.2, 1);
+  --plan-ease-open: var(--motion-ease-standard);
+  --plan-ease-close: var(--motion-ease-exit);
   --plan-open: 360ms;
   --plan-close: 240ms;
   --plan-detail-open: 320ms;
@@ -874,14 +874,14 @@ html[data-theme-id="porcelain"] .plan-summary {
   display: flex;
   align-items: baseline;
   gap: 6px;
-  font-size: 11.5px;
+  font-size: 12px;
   color: var(--plan-muted);
   font-family: var(--font-mono);
   flex-wrap: wrap;
 }
 .plan-tool-tag {
   font-family: var(--font-sans);
-  font-size: 10.5px;
+  font-size: 11px;
   padding: 1px 6px;
   border-radius: 5px;
   background: var(--secondary);
@@ -958,6 +958,42 @@ html:is([data-theme-id="apple"], [data-theme-id="stardust"]) .plan-hint {
 html:is([data-theme-id="apple"], [data-theme-id="stardust"]) .plan-panel {
   width: 100%;
 }
+/*
+ * The card's shadow belongs to the panel, not to the body inside the wipe's clip. A shadow inside
+ * the clip is cut to the card's rectangle while it opens and only appears whole once the panel has
+ * settled, which reads as a grey band that pops in. On the panel it follows the same height
+ * transition as the card and fades in with the body, so nothing is cropped at any moment.
+ */
+html:is([data-theme-id="apple"], [data-theme-id="stardust"]) .plan-capsule {
+  --plan-panel-shadow: var(--elevation-2);
+  --plan-bar-shadow: var(--elevation-1);
+}
+html:is([data-theme-id="apple"], [data-theme-id="stardust"]).dark .plan-capsule {
+  /* Black on the near-black canvas only reads as a heavier grey patch; keep it lower and tighter. */
+  --plan-panel-shadow: var(--elevation-2);
+  --plan-bar-shadow: var(--elevation-1);
+}
+html:is([data-theme-id="apple"], [data-theme-id="stardust"]) .plan-panel {
+  position: relative;
+  isolation: isolate;
+}
+html:is([data-theme-id="apple"], [data-theme-id="stardust"]) .plan-panel::before {
+  content: "";
+  position: absolute;
+  inset: 0 0 8px 0;
+  z-index: -1;
+  border-radius: 18px;
+  box-shadow: var(--plan-panel-shadow);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity var(--plan-fade-out) var(--plan-ease-close);
+}
+html:is([data-theme-id="apple"], [data-theme-id="stardust"])
+  .plan-capsule[data-open="true"]
+  .plan-panel::before {
+  opacity: 1;
+  transition: opacity var(--plan-fade-in) var(--plan-ease-swap) 60ms;
+}
 html:is([data-theme-id="apple"], [data-theme-id="stardust"]) .plan-panel-body {
   margin-bottom: 8px;
   width: 100%;
@@ -966,12 +1002,7 @@ html:is([data-theme-id="apple"], [data-theme-id="stardust"]) .plan-panel-body {
   -webkit-backdrop-filter: blur(26px) saturate(1.7);
   backdrop-filter: blur(26px) saturate(1.7);
   border-radius: 18px;
-  box-shadow: var(
-    --apple-float-shadow,
-    0 0 0 0.5px rgba(0, 0, 0, 0.09),
-    0 16px 40px -8px rgba(0, 0, 0, 0.16),
-    0 4px 12px rgba(0, 0, 0, 0.05)
-  );
+  box-shadow: none;
   border: 0.5px solid var(--apple-line, rgba(0, 0, 0, 0.085));
   overflow: hidden;
   pointer-events: auto;
@@ -982,13 +1013,13 @@ html:is([data-theme-id="apple"], [data-theme-id="stardust"]) .plan-panel-head {
   gap: 8px;
   padding: 11px 14px 9px;
   border-bottom: 0.5px solid var(--apple-hair, rgba(0, 0, 0, 0.055));
-  font-size: 12.5px;
+  font-size: 13px;
   font-weight: 600;
   color: var(--foreground);
   flex-wrap: wrap;
 }
 html:is([data-theme-id="apple"], [data-theme-id="stardust"]) .plan-panel-head strong {
-  font-size: 12.5px;
+  font-size: 13px;
   font-weight: 600;
   color: var(--foreground);
 }
@@ -1004,7 +1035,7 @@ html:is([data-theme-id="apple"], [data-theme-id="stardust"]) .plan-head-badge {
   height: 21px;
   padding: 0 8px;
   border-radius: 999px;
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 600;
   white-space: nowrap;
 }
@@ -1032,14 +1063,14 @@ html:is([data-theme-id="apple"], [data-theme-id="stardust"]) .plan-collapse-btn 
   height: 24px;
   padding: 0 10px;
   border-radius: 999px;
-  font-size: 11.5px;
+  font-size: 12px;
   font-weight: 550;
   background: var(--apple-fill, rgba(118, 118, 128, 0.095));
   color: var(--foreground);
   white-space: nowrap;
   transition:
-    background 180ms,
-    transform 160ms var(--apple-spring, cubic-bezier(0.3, 0.7, 0.2, 1));
+    background var(--motion-exit),
+    transform var(--motion-swap) var(--motion-ease-standard);
 }
 html:is([data-theme-id="apple"], [data-theme-id="stardust"]) .plan-collapse-btn:hover {
   background: var(--apple-fill-hover, rgba(118, 118, 128, 0.155));
@@ -1061,7 +1092,7 @@ html:is([data-theme-id="apple"], [data-theme-id="stardust"]) .plan-stages {
 html:is([data-theme-id="apple"], [data-theme-id="stardust"]) .plan-stage {
   border-radius: 11px;
   padding: 8px 10px;
-  transition: background 160ms;
+  transition: background var(--motion-swap);
 }
 html:is([data-theme-id="apple"], [data-theme-id="stardust"]) .plan-stage:hover {
   background: var(--apple-fill, rgba(118, 118, 128, 0.095));
@@ -1071,7 +1102,7 @@ html:is([data-theme-id="apple"], [data-theme-id="stardust"]) .plan-stage-row {
   padding: 0;
   gap: 9px;
   border-radius: 0;
-  font-size: 12.8px;
+  font-size: 13.5px;
 }
 html:is([data-theme-id="apple"], [data-theme-id="stardust"]) button.plan-stage-row:hover {
   background: transparent;
@@ -1151,7 +1182,7 @@ html:is([data-theme-id="apple"], [data-theme-id="stardust"]) .plan-stage-name {
   flex: 1;
   min-width: 0;
   max-width: none;
-  font-size: 12.8px;
+  font-size: 13.5px;
   font-weight: 520;
   color: var(--foreground);
 }
@@ -1171,7 +1202,7 @@ html:is([data-theme-id="apple"], [data-theme-id="stardust"]) .plan-stage-badge {
   height: 21px;
   padding: 0 8px;
   border-radius: 999px;
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 600;
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
@@ -1212,7 +1243,7 @@ html:is([data-theme-id="apple"], [data-theme-id="stardust"]) .plan-step-sub {
   gap: 4px;
 }
 html:is([data-theme-id="apple"], [data-theme-id="stardust"]) .plan-tool-chip {
-  font-size: 11.5px;
+  font-size: 12px;
   color: var(--muted-foreground);
 }
 html:is([data-theme-id="apple"], [data-theme-id="stardust"]) .plan-tool-tag {
@@ -1232,17 +1263,12 @@ html:is([data-theme-id="apple"], [data-theme-id="stardust"]) .plan-bar {
   background: var(--apple-glass-strong, rgba(255, 255, 255, 0.95));
   -webkit-backdrop-filter: blur(22px) saturate(1.7);
   backdrop-filter: blur(22px) saturate(1.7);
-  box-shadow: var(
-    --apple-capsule-shadow,
-    0 0 0 0.5px rgba(0, 0, 0, 0.08),
-    0 2px 6px rgba(0, 0, 0, 0.05),
-    0 8px 20px -8px rgba(0, 0, 0, 0.12)
-  );
+  box-shadow: var(--plan-bar-shadow);
   border: 0.5px solid var(--apple-line, rgba(0, 0, 0, 0.085));
   font-size: 12.5px;
   font-weight: 560;
   color: var(--foreground);
-  transition: transform 240ms var(--apple-spring, cubic-bezier(0.3, 0.7, 0.2, 1));
+  transition: transform var(--motion-expand) var(--motion-ease-standard);
 }
 html:is([data-theme-id="apple"], [data-theme-id="stardust"]) .plan-bar:hover {
   background: var(--apple-glass-strong, rgba(255, 255, 255, 0.95));
@@ -1279,7 +1305,10 @@ html:is([data-theme-id="apple"], [data-theme-id="stardust"]) .plan-segments i {
   height: 5px;
   border-radius: 50%;
   background: var(--apple-fill-hover, rgba(118, 118, 128, 0.155));
-  transition: all 300ms var(--apple-spring, cubic-bezier(0.3, 0.7, 0.2, 1));
+  transition:
+    width var(--motion-expand) var(--motion-ease-standard),
+    border-radius var(--motion-expand) var(--motion-ease-standard),
+    background-color var(--motion-expand) var(--motion-ease-standard);
 }
 html:is([data-theme-id="apple"], [data-theme-id="stardust"]) .plan-segments i[data-status="done"] {
   background: var(--foreground);

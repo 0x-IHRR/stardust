@@ -109,11 +109,8 @@ export const makeManagedCodexProvider = Effect.fn("makeManagedCodexProvider")(fu
     const usageLimits = {
       checkedAt: base.checkedAt,
       windows: [],
-      unavailable: {
-        reason: "unsupported" as const,
-        message:
-          "ChatGPT tracks subscription usage across connected apps. Open Usage settings with the account you connected to Codex.",
-      },
+      // Sign in with ChatGPT shares inference allowance, but does not grant native Codex quota reads.
+      unavailable: { reason: "unsupported" as const },
       externalUsage: { label: "ChatGPT usage", url: "https://chatgpt.com/#settings/Usage" },
     };
     const managedAuth = {
@@ -202,7 +199,12 @@ export const makeManagedCodexProvider = Effect.fn("makeManagedCodexProvider")(fu
                 : {}),
             },
             ...(Option.isSome(current) && current.value.scopes.includes("chatgpt.tokens.use.direct")
-              ? { usageLimits }
+              ? {
+                  usageLimits: {
+                    ...usageLimits,
+                    unavailable: { reason: "probeFailed" as const },
+                  },
+                }
               : {}),
             message: "Could not check Codex right now. Retry, or reconnect in provider settings.",
           })),

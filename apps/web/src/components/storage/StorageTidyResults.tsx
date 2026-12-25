@@ -1,5 +1,5 @@
 import type { StorageTidyItem, StorageTidyState, StorageTidyTier } from "@t3tools/contracts";
-import { ChevronRightIcon, CopyIcon, LifeBuoyIcon, PackageIcon } from "lucide-react";
+import { ChevronRightIcon, CopyIcon, LifeBuoyIcon, PackageIcon } from "~/components/stardust-icons";
 import { useRef, useState, type ReactNode } from "react";
 
 import { useUiText } from "~/i18n/useUiText";
@@ -364,7 +364,7 @@ export function ActionBar({
     >
       <Collapsible open={summary.count > 0}>
         <CollapsiblePanel className="group/dock">
-          <div className="scrollbar-gutter-both overflow-y-hidden transition-[opacity,translate] duration-200 ease-out starting:translate-y-2 starting:opacity-0 group-data-ending-style/dock:translate-y-2 group-data-ending-style/dock:opacity-0 motion-reduce:transition-none">
+          <div className="scrollbar-gutter-both overflow-y-hidden transition-[opacity,translate] duration-(--motion-enter) ease-standard starting:translate-y-2 starting:opacity-0 group-data-ending-style/dock:translate-y-2 group-data-ending-style/dock:opacity-0 motion-reduce:transition-none">
             <WorkspacePageContainer width="wide" className="py-2 sm:pb-3">
               <div
                 className="mx-auto flex w-full max-w-[920px] flex-wrap items-center justify-between gap-x-4 gap-y-2 rounded-xl border border-border/70 bg-card/90 px-4 py-2.5 shadow-xs/5"

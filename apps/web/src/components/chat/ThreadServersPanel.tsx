@@ -13,9 +13,16 @@ import {
   squashAtomCommandFailure,
 } from "@t3tools/client-runtime/state/runtime";
 import { isLoopbackHost } from "@t3tools/shared/preview";
-import { T, useGT, Var } from "gt-react";
+import { T, useGT, useLocale, Var } from "gt-react";
+import { stardustDisplayText } from "@t3tools/shared/stardustDisplayText";
 import { m } from "~/i18n/messages";
-import { CableIcon, GlobeIcon, SquareIcon, ChevronDownIcon, ChevronUpIcon } from "lucide-react";
+import {
+  CableIcon,
+  GlobeIcon,
+  SquareIcon,
+  ChevronDownIcon,
+  ChevronUpIcon,
+} from "~/components/stardust-icons";
 import { type MouseEvent, useState } from "react";
 
 import {
@@ -63,6 +70,7 @@ export function ThreadServersPanel(props: ThreadServersPanelProps) {
 
 function ThreadServersList(props: ThreadServersPanelProps) {
   const gt = useGT();
+  const locale = useLocale();
   const servers = useThreadDiscoveredPorts(props);
   const canOpen = useEnvironmentScope(props.environmentId, AuthPreviewOperateScope);
   const canStop = useAtomValue(
@@ -214,10 +222,16 @@ function ThreadServersList(props: ThreadServersPanelProps) {
                       actionCount === 2 && "pe-12",
                     )}
                   >
-                    <span className="truncate text-sm font-medium leading-4 text-foreground/85">
+                    <span
+                      data-thread-details-row-label=""
+                      className="truncate text-sm font-medium leading-4 text-foreground/85"
+                    >
                       localhost:{server.port}
                     </span>
-                    <span className="truncate text-2xs font-normal leading-4 text-muted-foreground">
+                    <span
+                      data-thread-details-meta=""
+                      className="truncate text-2xs font-normal leading-4 text-muted-foreground"
+                    >
                       {[
                         // First, so the narrow panel truncates the less useful parts.
                         forward
@@ -229,7 +243,7 @@ function ThreadServersList(props: ThreadServersPanelProps) {
                         server.terminal === null
                           ? gt("Agent", { $context: "who started a dev server" })
                           : gt("Terminal", { $context: "who started a dev server" }),
-                        server.processName,
+                        server.processName ? stardustDisplayText(server.processName, locale) : null,
                       ]
                         .filter(Boolean)
                         .join(" · ")}

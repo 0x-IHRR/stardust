@@ -697,7 +697,7 @@ function codexReplayPreamble(input: {
   readonly nativeThreadId: string;
   readonly nativeTurnId: string;
   readonly prompt: string;
-  readonly sentPrompt?: string;
+  readonly sentPrompt?: string | null;
   readonly effort?: string;
   readonly interactionMode?: "plan" | "default";
   readonly turnPolicy?: Pick<
@@ -795,7 +795,10 @@ function codexReplayPreamble(input: {
         method: "turn/start",
         params: {
           threadId: input.nativeThreadId,
-          input: [{ type: "text", text: input.sentPrompt ?? input.prompt }],
+          input:
+            input.sentPrompt === null
+              ? []
+              : [{ type: "text", text: input.sentPrompt ?? input.prompt }],
           cwd: "/workspace",
           model: "gpt-5.4",
           approvalPolicy: "never",
@@ -6388,6 +6391,165 @@ describe("CodexAdapterV2 post-settle continuation", () => {
           ),
         ),
       ),
+  );
+
+  it.effect.each([
+    "recover",
+    "ordinary",
+    "unconfirmed",
+    "stop",
+    "progress",
+    "unrecorded",
+    "stop-queued",
+    "exhaust",
+    "partial",
+    "duplicate",
+  ] as const)("handles stalled organization capacity with a single owner: %s", (scenario) =>
+    Effect.gen(function* () {
+      const nativeThreadId = "native-overload";
+      const id = "overload-turn";
+      const prompt = "Check assignment.";
+      const entries = codexReplayPreamble({ nativeThreadId, nativeTurnId: id, prompt });
+      const frame = (method: string, params: Record<string, unknown>) => ({
+        type: "emit_inbound" as const,
+        frame: { method, params },
+      });
+      const turnEnd = (turnId: string, status: "completed" | "interrupted") =>
+        frame("turn/completed", {
+          threadId: nativeThreadId,
+          turn: makeCodexReplayTurn({ id: turnId, status }),
+        });
+      const item = (type: string) =>
+        frame("item/started", {
+          threadId: nativeThreadId,
+          turnId: id,
+          startedAtMs: 1782622440000,
+          item:
+            type === "userMessage"
+              ? {
+                  type,
+                  id: "u1",
+                  clientId: null,
+                  content: [{ type: "text", text: prompt, text_elements: [] }],
+                }
+              : { type, id: "a1", text: "", phase: "final_answer" },
+        });
+      if (scenario !== "unrecorded") entries.push(item("userMessage"));
+      if (scenario === "partial") entries.push(item("agentMessage"));
+      const notice = frame("error", {
+        threadId: nativeThreadId,
+        turnId: id,
+        willRetry: true,
+        error: {
+          message: "Reconnecting... 1/5",
+          codexErrorInfo: "serverOverloaded",
+          additionalDetails: "Selected model is at capacity.",
+        },
+      });
+      entries.push(notice);
+      if (scenario === "duplicate") entries.push({ ...notice, afterMs: 20000 });
+      if (scenario === "progress") entries.push({ ...item("agentMessage"), afterMs: 1000 });
+      const interrupts = scenario !== "ordinary" && scenario !== "progress";
+      if (interrupts) {
+        entries.push(
+          {
+            type: "expect_outbound",
+            frame: {
+              id: 4,
+              method: "turn/interrupt",
+              params: { threadId: nativeThreadId, turnId: id },
+            },
+          },
+          { type: "emit_inbound", frame: { id: 4, result: {} } },
+        );
+        if (scenario !== "unconfirmed") entries.push(turnEnd(id, "interrupted"));
+      }
+      const recovered = scenario === "recover" || scenario === "duplicate";
+      const retries = recovered ? 1 : scenario === "exhaust" ? 2 : 0;
+      for (let i = 0; i < retries; i++) {
+        const nextId = "continued-" + i;
+        const next = codexReplayPreamble({
+          nativeThreadId,
+          nativeTurnId: nextId,
+          prompt,
+          sentPrompt: null,
+        }).slice(-3);
+        entries.push(
+          ...next.map((entry, idx) => (idx < 2 ? withReplayRequestId(entry, 5 + i) : entry)),
+        );
+        if (recovered) entries.push(turnEnd(nextId, "completed"));
+        else
+          entries.push(
+            frame("turn/completed", {
+              threadId: nativeThreadId,
+              turn: {
+                ...makeCodexReplayTurn({ id: nextId, status: "failed" }),
+                error: { message: "At capacity", codexErrorInfo: "serverOverloaded" },
+              },
+            }),
+          );
+      }
+      const attempts: string[] = [];
+      const events = yield* Queue.unbounded<ProviderAdapter.ProviderAdapterV2Event>();
+      const harness = yield* makeCodexReplayHarness(
+        makeCodexReplayTranscript({ scenario, entries }),
+        (e) =>
+          e.type === "turn_item.updated" &&
+          e.turnItem.type === "error" &&
+          e.turnItem.status === "running"
+            ? Queue.offer(events, e)
+            : Effect.void,
+        (method) =>
+          Effect.sync(() => {
+            if (method === "turn/start" || method === "turn/interrupt") attempts.push(method);
+          }),
+      );
+      const turn = makeCodexTestTurnInput({
+        threadId:
+          scenario === "ordinary"
+            ? harness.threadId
+            : ThreadId.make("org-7e6db67f-19b0-4835-b582-afa5b881051d"),
+        providerThread: harness.providerThread,
+        now: yield* DateTime.now,
+        text: prompt,
+        attemptId: RunAttemptId.make("capacity-" + scenario),
+      });
+      yield* harness.runtime.startTurn({
+        ...turn,
+        message: { ...turn.message, creationSource: "server" },
+      });
+      const shown = yield* Queue.take(events);
+      if (shown.type !== "turn_item.updated" || !shown.turnItem.providerTurnId)
+        throw Error("missing turn");
+      yield* TestClock.adjust("29 seconds");
+      assert.deepEqual(attempts, ["turn/start"]);
+      const stopped = scenario === "stop" || scenario === "stop-queued";
+      if (scenario === "stop-queued") yield* TestClock.adjust("2 seconds");
+      if (stopped)
+        yield* harness.runtime.interruptTurn({
+          providerThread: harness.providerThread,
+          providerTurnId: shown.turnItem.providerTurnId,
+        });
+      yield* TestClock.adjust("12 seconds");
+      assert.deepEqual(attempts, [
+        "turn/start",
+        ...(interrupts ? ["turn/interrupt"] : []),
+        ...Array.from({ length: retries }, () => "turn/start"),
+      ]);
+      assert.deepEqual(
+        harness.terminalEvents().map((t) => t.status),
+        !interrupts ? [] : [recovered ? "completed" : stopped ? "interrupted" : "failed"],
+      );
+    }).pipe(
+      Effect.provide(
+        Layer.mergeAll(
+          IdAllocator.layer,
+          McpProviderSessions.layer,
+          NodeServices.layer,
+          NodeCrypto.layer,
+        ),
+      ),
+    ),
   );
 
   it.effect("fails a stalled 429 provider retry as a usage limit and stops the Codex turn", () =>
@@ -14380,4 +14542,51 @@ describe("CodexAdapterV2 app-server process", () => {
         assert.isFalse(yield* child.isRunning.pipe(Effect.orElseSucceed(() => true)));
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   );
+});
+
+it("keeps scoped evidence sessions small and local receipt approvals pinned", () => {
+  const threadId = ThreadId.make("org-sample");
+  const mcpSession = {
+    environmentId: EnvironmentId.make("env"),
+    threadId,
+    providerSessionId: "provider",
+    providerInstanceId: ProviderInstanceId.make("codex"),
+    endpoint: "http://localhost/mcp",
+    authorizationHeader: "Bearer example",
+    browserToolsAvailable: true,
+    deliveryScope: "local" as const,
+  };
+  const config = (model: string, grant?: string) =>
+    CodexAdapterV2.codexThreadRuntimeParams({
+      threadId,
+      mcpSession: { ...mcpSession, ...(grant ? { localReceiptModel: grant } : {}) },
+      modelSelection: { model },
+      configuredMcpServers: [
+        { name: "extra", stdio: true },
+        { name: "remote.test", stdio: false },
+      ],
+    }).config;
+  const restricted = config("model");
+  assert.equal(restricted["features.memories"], false);
+  assert.equal(restricted["features.apps"], false);
+  assert.isFalse(Object.keys(restricted).some((k) => k.startsWith("mcp_servers.")));
+  const servers = restricted.mcp_servers as Record<string, unknown>;
+  assert.deepInclude(servers, {
+    extra: { enabled: false },
+    "remote.test": { enabled: false },
+  });
+  assert.deepInclude(servers["t3-code-direct"], {
+    enabled: false,
+    url: mcpSession.endpoint,
+  });
+  assert.deepEqual(servers["t3-code"], {
+    url: mcpSession.endpoint,
+    tool_timeout_sec: 3900,
+    http_headers: { Authorization: mcpSession.authorizationHeader },
+    enabled_tools: ["org_report_round"],
+  });
+  assert.deepEqual(config("model", "different"), restricted);
+  assert.deepInclude((config("model", "model").mcp_servers as Record<string, unknown>)["t3-code"], {
+    tools: { org_report_round: { approval_mode: "approve" } },
+  });
 });

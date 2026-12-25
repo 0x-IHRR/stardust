@@ -14,7 +14,7 @@ import type {
 } from "@t3tools/contracts";
 import { msg, T, useGT, useMessages, Var } from "gt-react";
 import { lazy, Suspense, useRef, useState } from "react";
-import { CopyIcon } from "lucide-react";
+import { CopyIcon } from "~/components/stardust-icons";
 
 import { writeTextToClipboard } from "../../hooks/useCopyToClipboard";
 import { isWebUrl } from "../../browser/webUrl";
@@ -28,6 +28,7 @@ import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../
 import { SettingsRow } from "./settingsLayout";
 import { RedactedSensitiveText } from "./RedactedSensitiveText";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
+import { uiText } from "../../i18n";
 
 const ProviderAuthTerminal = lazy(() => import("./ProviderAuthTerminal"));
 
@@ -62,6 +63,20 @@ export function ProviderAuthenticationSection({
   const terminalSending = useRef(false);
   const auth = query.data;
   const interaction = auth?.interaction;
+  const methodName = (method: { readonly id: string; readonly name: string }) => {
+    if (provider.driver === "claudeAgent") {
+      switch (method.id) {
+        case "claudeai":
+          return gt("Claude subscription");
+        case "console":
+          return gt("Anthropic Console");
+        case "sso":
+          return gt("Single sign-on");
+      }
+    }
+    return method.name;
+  };
+
   const active =
     auth?.phase === "starting" || auth?.phase === "waiting" || auth?.phase === "verifying";
   const signedIn =
@@ -104,6 +119,7 @@ export function ProviderAuthenticationSection({
             : gt("Sign in on {environment}.", { environment: environmentLabel });
   const statusMessage = auth?.phase === "failed" ? auth.message : null;
   const disabled = readOnly || pending || query.error !== null || isDiscovering;
+  const selectedMethod = auth?.methods?.find((method) => method.id === methodId);
   const draftId = `${auth?.flowId ?? ""}:${interaction?.id ?? ""}`;
   const values = draft.id === draftId ? draft.values : {};
   const url =
@@ -213,8 +229,9 @@ export function ProviderAuthenticationSection({
             >
               <SelectTrigger size="sm" aria-label={gt("Sign-in method")} className="w-44">
                 <SelectValue>
-                  {auth?.methods?.find((method) => method.id === methodId)?.name ??
-                    gt("Provider default")}
+                  {selectedMethod === undefined
+                    ? gt("Provider default")
+                    : methodName(selectedMethod)}
                 </SelectValue>
               </SelectTrigger>
               <SelectPopup>
@@ -223,7 +240,7 @@ export function ProviderAuthenticationSection({
                 </SelectItem>
                 {auth?.methods?.map((method) => (
                   <SelectItem key={method.id} value={method.id}>
-                    {method.name}
+                    {methodName(method)}
                   </SelectItem>
                 ))}
               </SelectPopup>
@@ -346,6 +363,7 @@ export function ProviderAuthenticationSection({
                           environment: environmentLabel,
                         },
                       ),
+                      { confirmLabel: uiText("Sign out") },
                     )
                     .then((confirmed) => {
                       if (confirmed) void run(() => logout(target));

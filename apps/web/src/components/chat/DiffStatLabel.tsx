@@ -16,6 +16,10 @@ export function formatCompactDiffCount(value: number): string {
   return `${b < 10 ? b.toFixed(1).replace(/\.0$/, "") : Math.round(b)}b`;
 }
 
+export function hasNonZeroStat(stat: { additions: number; deletions: number } | null | undefined): boolean {
+  return stat != null && (stat.additions !== 0 || stat.deletions !== 0);
+}
+
 export const DiffStatLabel = memo(function DiffStatLabel(props: {
   additions: number;
   deletions: number;

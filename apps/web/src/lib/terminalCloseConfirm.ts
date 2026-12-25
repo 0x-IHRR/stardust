@@ -3,6 +3,7 @@ import { msg } from "gt-react";
 import { ensureClientSettingsHydrated, getClientSettings } from "~/hooks/useSettings";
 import { m } from "~/i18n/messages";
 import { readLocalApi } from "~/localApi";
+import { uiText } from "../i18n";
 
 let pendingConfirmations = 0;
 
@@ -44,7 +45,7 @@ export async function confirmTerminalClose(
               }),
             ),
           ].join("\n"),
-      { variant: "destructive" },
+      { variant: "destructive", confirmLabel: uiText("Close terminal") },
     );
   } catch {
     return false;

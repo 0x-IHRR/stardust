@@ -26,19 +26,28 @@ export function useIncrementalTimelineEntries(
   const locale = useLocale();
   const resolve = useMessages();
   const input = { ...timelineInput, resolve: timelineInput.resolve ?? resolve };
-  const [state, setState] = useState(() => ({
-    threadKey,
-    locale,
-    projection: deriveTimelineEntriesFromVisibleTurnItemsWithState(input),
-  }));
-  const reusable = state.threadKey === threadKey && state.locale === locale;
-  if (reusable && sameInput(state.projection.input, input)) {
-    return state.projection.entries;
+  const [recent, setRecent] = useState(() => [
+    { threadKey, locale, projection: deriveTimelineEntriesFromVisibleTurnItemsWithState(input) },
+  ]);
+  const previous = recent.find((entry) => entry.threadKey === threadKey && entry.locale === locale);
+  if (previous === recent[0] && previous && sameInput(previous.projection.input, input)) {
+    return previous.projection.entries;
   }
   const projection = deriveTimelineEntriesFromVisibleTurnItemsWithState(
     input,
-    reusable ? state.projection : null,
+    previous?.projection ?? null,
   );
-  setState({ threadKey, locale, projection });
+  // Retain the last nonempty timeline through a transient empty detail while reconnecting.
+  const keepPrevious = previous !== undefined && projection.entries.length === 0;
+  if (!keepPrevious) {
+    setRecent([
+      { threadKey, locale, projection },
+      ...recent
+        .filter(
+          (entry) => entry !== previous && entry.threadKey !== null && entry.locale === locale,
+        )
+        .slice(0, 3),
+    ]);
+  }
   return projection.entries;
 }

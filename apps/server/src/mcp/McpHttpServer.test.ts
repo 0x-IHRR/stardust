@@ -55,6 +55,7 @@ import * as ServerHttp from "../http.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import { advertisedJsonSchema } from "./advertisedJsonSchema.ts";
 import * as McpHttpServer from "./McpHttpServer.ts";
+import { workJournalInstructions } from "../orchestration-v2/WorkJournal.ts";
 import * as McpToolAccess from "./McpToolAccess.ts";
 import * as McpToolAccessTestkit from "./McpToolAccess.testkit.ts";
 import * as McpClientInput from "./McpClientInput.ts";
@@ -1010,7 +1011,9 @@ it.effect("terminates HTTP MCP sessions with DELETE", () =>
         capabilities: new Set(["orchestration"]),
         issuedAt: 1,
       };
-      const layerServer = McpHttpServer.layerMcpTransport(Layer.empty).pipe(
+      const journalDirectory = "/home/user/.stardust/userdata/journal";
+      const instructions = workJournalInstructions(journalDirectory);
+      const layerServer = McpHttpServer.layerMcpTransport(Layer.empty, instructions).pipe(
         Layer.provide(ServerSettings.layerTest()),
         Layer.provide(
           Layer.mock(McpSessionRegistry.McpSessionRegistry)({
@@ -1041,6 +1044,9 @@ it.effect("terminates HTTP MCP sessions with DELETE", () =>
       const sessionId = initializeResponse.headers["mcp-session-id"];
       expect(initializeResponse.status).toBe(200);
       expect(sessionId).not.toBeNull();
+      const handshake = (yield* initializeResponse.json) as { result: { instructions: string } };
+      expect(handshake.result.instructions).toBe(instructions);
+      expect(handshake.result.instructions).toContain(journalDirectory);
 
       const missingSessionResponse = yield* httpClient.del("/mcp");
       expect(missingSessionResponse.status).toBe(400);
@@ -2271,6 +2277,8 @@ it.effect("lists optional tools to a deferring client only after tool_search loa
       const scopes = new Map([
         ["deferringToken", scopeFor("deferringToken")],
         ["otherToken", scopeFor("otherToken")],
+        ["localToken", { ...scopeFor("localToken"), deliveryScope: "local" as const }],
+        ["reviewToken", { ...scopeFor("reviewToken"), deliveryScope: "review" as const }],
       ]);
       const tool = (name: string, description: string) =>
         Tool.make(name, {
@@ -2349,6 +2357,7 @@ it.effect("lists optional tools to a deferring client only after tool_search loa
                 ),
               );
           return {
+            raw: rpc,
             listed: rpc("tools/list", {}).pipe(
               Effect.map((body) =>
                 (body as { result: { tools: ReadonlyArray<{ name: string }> } }).result.tools
@@ -2363,6 +2372,16 @@ it.effect("lists optional tools to a deferring client only after tool_search loa
           };
         });
 
+      const local = yield* session("localToken", false);
+      expect(yield* local.listed).toEqual([]);
+      expect(
+        yield* local.raw("tools/call", { name: "schedule_task", arguments: {} }),
+      ).toHaveProperty("error");
+      const review = yield* session("reviewToken", false);
+      expect(yield* review.listed).toEqual(["preview_open"]);
+      expect(
+        yield* review.raw("tools/call", { name: "delegate_task", arguments: {} }),
+      ).toHaveProperty("error");
       const deferring = yield* session("deferringToken", true);
       const other = yield* session("otherToken", false);
       expect(yield* deferring.listed).toEqual(["delegate_task", "tool_search"]);

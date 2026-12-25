@@ -27,6 +27,7 @@ export const QUOTA_TOPBAR_REFRESH_MS = 10 * 60_000;
 export const QuotaPreferencesSchema = Schema.Struct({
   pins: Schema.NullOr(Schema.Array(Schema.String)),
   pinsEdited: Schema.optionalKey(Schema.Boolean),
+  seenChatGptConnectionIds: Schema.optionalKey(Schema.Array(Schema.String)),
   windows: Schema.Record(Schema.String, Schema.String),
   showNames: Schema.Boolean,
   followSession: Schema.optionalKey(Schema.Boolean),
@@ -73,6 +74,34 @@ export function migrateQuotaPreferences(
     windows,
   };
 }
+/** Fill free capsule slots for new ChatGPT connections without restoring accounts the user unpinned. */
+export function reconcileQuotaPreferences(
+  preferences: QuotaPreferences,
+  accounts: readonly QuotaAccount[],
+): QuotaPreferences {
+  const migrated = migrateQuotaPreferences(preferences, accounts);
+  if (migrated.pinsEdited !== true || migrated.pins === null) return migrated;
+  const seen = new Set(migrated.seenChatGptConnectionIds);
+  const added = accounts
+    .filter(
+      (account) =>
+        account.driver === "codex" &&
+        account.limits?.externalUsage &&
+        !seen.has(account.id) &&
+        !account.equivalentIds?.some((id) => seen.has(id)),
+    )
+    .map((account) => account.id);
+  if (added.length === 0) return migrated;
+  return {
+    ...migrated,
+    pins:
+      migrated.pins.length === 0
+        ? migrated.pins
+        : [...new Set([...migrated.pins, ...added])].slice(0, 4),
+    seenChatGptConnectionIds: [...seen, ...added],
+  };
+}
+
 /** Keep edits bound to the pinned machine when a pooled login changes its first reporting row. */
 export function pinnedQuotaIdentity(
   account: QuotaAccount,
@@ -104,7 +133,7 @@ export function quotaPins(
     ].slice(0, 4);
   const drivers = new Set<string>();
   const priority = ["codex", "claudeAgent", "antigravity"];
-  return [...accounts]
+  const primary = [...accounts]
     .sort(
       (a, b) =>
         (priority.indexOf(a.driver) < 0 ? 10 : priority.indexOf(a.driver)) -
@@ -120,8 +149,11 @@ export function quotaPins(
       drivers.add(a.driver);
       return true;
     })
-    .slice(0, 3)
-    .map((a) => a.id);
+    .slice(0, 3);
+  const extraCodex = accounts.filter(
+    (account) => account.driver === "codex" && !primary.includes(account),
+  );
+  return [...primary, ...extraCodex].slice(0, 4).map((account) => account.id);
 }
 /** The login the open thread's provider instance signs in with, when it has a quota to show. */
 export function followedQuotaAccount(
@@ -132,8 +164,9 @@ export function followedQuotaAccount(
   return (
     accounts.find(
       (account) =>
-        account.limits?.windows.length &&
-        account.limits.unavailable?.reason !== "unsupported" &&
+        (account.driver === "codex" ||
+          (account.limits?.windows.length &&
+            account.limits.unavailable?.reason !== "unsupported")) &&
         account.instances.some(
           (instance) =>
             instance.environmentId === current.environmentId &&
@@ -161,6 +194,32 @@ export function quotaShownIds(
     followedId: followed.id,
   };
 }
+/** A missing reading must not turn a different pinned login into the apparent current one. */
+export function workdeskQuotaAccounts(
+  sorted: readonly QuotaAccount[],
+  followedId: string | null,
+  followingSelection: boolean,
+): readonly QuotaAccount[] {
+  if (!followingSelection) return sorted.slice(0, 1);
+  const account = sorted.find((entry) => entry.id === followedId);
+  return account ? [account] : sorted.slice(0, 1);
+}
+
+/** Instance IDs are local to an environment. Guessing across two machines can report another login. */
+export function quotaInstanceEnvironment(
+  accounts: readonly QuotaAccount[],
+  instanceId: string,
+): string | null {
+  const environments = new Set(
+    accounts.flatMap((account) =>
+      account.instances
+        .filter((instance) => instance.instanceId === instanceId)
+        .map((instance) => instance.environmentId),
+    ),
+  );
+  return environments.size === 1 ? [...environments][0]! : null;
+}
+
 export function quotaWindow(
   account: QuotaAccount,
   preferences: QuotaPreferences,
@@ -254,3 +313,12 @@ export function sortQuotaAccounts(
     .toSorted((a, b) => b.rank - a.rank || a.index - b.index)
     .map(({ account }) => account);
 }
+
+/**
+ * The workbench capsule turns amber only when an account is nearly out: 10% left or less. The
+ * ring is grey until then, so amber keeps meaning "this needs you" (DESIGN.md 颜色). The older
+ * header capsule keeps its 20%.
+ */
+export const QUOTA_LOW_PERCENT = { header: 20, workdesk: 10 } as const;
+export const isQuotaLow = (remaining: number | null, workdesk: boolean): boolean =>
+  remaining !== null && remaining <= QUOTA_LOW_PERCENT[workdesk ? "workdesk" : "header"];

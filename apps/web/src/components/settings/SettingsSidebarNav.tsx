@@ -13,7 +13,7 @@ import {
   FlaskConicalIcon,
   BotIcon,
   BrainIcon,
-  createLucideIcon,
+  createIcon,
   CalendarClockIcon,
   FileDiffIcon,
   FolderTreeIcon,
@@ -35,7 +35,7 @@ import {
   SmartphoneIcon,
   WrenchIcon,
   XIcon,
-} from "lucide-react";
+} from "~/components/stardust-icons";
 import { resolveEventKeys } from "@t3tools/shared/keybindings";
 import { useLocation, useNavigate } from "@tanstack/react-router";
 import { T, useGT, useMessages } from "gt-react";
@@ -71,7 +71,7 @@ import { handleSettingsSectionKeyDown } from "./settingsSectionNavigation";
 import { useEnvironments } from "../../state/environments";
 import { workspaceAreaProps } from "../../lib/workspaceFocus";
 
-const SnapShotIcon = createLucideIcon("snap-shot", [
+const SnapShotIcon = createIcon("snap-shot", [
   [
     "path",
     {

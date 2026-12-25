@@ -1,4 +1,6 @@
 import {
+  OrgReportRoundInput,
+  OrgRoundStatus,
   OrchestratorMcpUsageLimitsInput,
   OrchestratorMcpUsageLimitsResult,
   OrchestratorMcpCapabilitiesInput,
@@ -52,6 +54,8 @@ import * as PeerLinks from "../../../peer/PeerLinks.ts";
 import * as RemoteDelegation from "../../../peer/RemoteDelegation.ts";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
 import * as OrchestratorMcpService from "../../OrchestratorMcpService.ts";
+import * as OrganizationStore from "../../../organization/OrganizationStore.ts";
+import * as OrganizationPrompts from "../../../organization/OrganizationPrompts.ts";
 import * as ThreadMetadataMcpService from "../../ThreadMetadataMcpService.ts";
 
 const dependencies = [
@@ -115,6 +119,34 @@ const DelegateTaskTool = Tool.make("delegate_task", {
   .annotate(Tool.Title, "Delegate a child task")
   .annotate(Tool.Destructive, true)
   .annotate(Tool.OpenWorld, true)
+  .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenFromOutsideClients);
+
+const OrgReportRoundTool = Tool.make("org_report_round", {
+  description:
+    "Close this organization Bot round. Report completed work, delegate started items with title and goal, record decisions, and describe the next wake-up. For assigned work, supply evidence of what you verified. For exactly two visual alternatives, include each option's previewPath matching the absolute path of a different image artifact already in this thread. Never guess paths. Independent reviewers must supply verdict pass, return or blocked. In started, set botId to an existing role ID or workerHint to an exact role name; omit both to inherit the current role. Call once before your final reply. Use empty arrays when there is nothing in a section.",
+  parameters: OrgReportRoundInput,
+  success: OrgRoundStatus,
+  failure: OrchestratorMcpFailure,
+  failureMode: "return",
+  dependencies: [...dependencies, OrganizationStore.ToolStore, OrganizationPrompts.PrependRules],
+})
+  .annotate(Tool.Title, "Report an organization round")
+  .annotate(Tool.Destructive, true)
+  .annotate(Tool.Idempotent, true)
+  .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenOutsideOrgBotThreads);
+
+const CloseChiefIssue = Tool.make("chief_close_issue", {
+  description:
+    "Only for the chief with automatic rotation enabled. Mark the current issue complete just before the final answer, with no unresolved work or questions. Does not grant permission.",
+  parameters: Schema.Struct({ completed: Schema.Literal(true) }),
+  success: Schema.Struct({ recorded: Schema.Boolean }),
+  failure: OrchestratorMcpFailure,
+  failureMode: "return",
+  dependencies,
+})
+  .annotate(Tool.Title, "记录事项结案")
+  .annotate(Tool.Destructive, false)
+  .annotate(Tool.Idempotent, true)
   .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenFromOutsideClients);
 
 const TaskStatusTool = Tool.make("task_status", {
@@ -383,7 +415,9 @@ export const OrchestratorToolkit = Toolkit.make(
   OrchestratorCapabilitiesTool,
   UsageLimitsTool,
   DelegateTaskTool,
+  OrgReportRoundTool,
   TaskStatusTool,
+  CloseChiefIssue,
   TaskCancelTool,
   WorkflowStopTool,
   BackgroundWaitTool,

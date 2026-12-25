@@ -1,6 +1,6 @@
 import { stardustDisplayText } from "@t3tools/shared/stardustDisplayText";
 import type { EnvironmentId, ThreadId } from "@t3tools/contracts";
-import { CheckIcon, MessageSquareIcon } from "lucide-react";
+import { CheckIcon, MessageSquareIcon } from "~/components/stardust-icons";
 import { T, useGT } from "gt-react";
 import { useState } from "react";
 

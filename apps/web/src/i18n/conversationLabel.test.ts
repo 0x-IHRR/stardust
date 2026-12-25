@@ -53,3 +53,15 @@ describe("conversationLabel in the English UI", () => {
     }
   });
 });
+
+it("explains old and new Claude full-access notices without exposing the upstream name", () => {
+  for (const notice of [
+    "T3 could not confirm Claude bypass permissions here, so Full access is running with approval checks.",
+    "Claude could not confirm that approvals can be skipped. Full access still requires approval checks.",
+  ]) {
+    expect(conversationLabel(notice, zh)).toBe(
+      "无法确认 Claude 能否跳过审批。当前已选择完全访问，仍会进行审批检查。",
+    );
+    expect(conversationLabel(notice, en)).not.toContain("T3");
+  }
+});

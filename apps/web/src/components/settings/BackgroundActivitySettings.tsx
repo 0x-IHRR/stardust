@@ -1,6 +1,6 @@
 import { uiText } from "~/i18n";
 import { useScopedSettingsWriteAllowed } from "./useScopedSettings";
-import { SettingsIcon } from "lucide-react";
+import { SettingsIcon } from "~/components/stardust-icons";
 import { msg, T, useGT, useMessages } from "gt-react";
 import { useState } from "react";
 import { type BackgroundActivityProfile } from "@t3tools/contracts";

@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vite-plus/test";
 
 import {
+  claudeOAuthUsageToWindows,
   claudeRateLimitEventToUpdate,
   claudeUnifiedWindowsToUpdate,
   claudeUsageResponseToLimits,
@@ -8,6 +9,38 @@ import {
 
 const checkedAt = "2026-07-18T10:00:00.000Z";
 const noNames = { overageIncluded: undefined } as const;
+
+describe("claudeOAuthUsageToWindows", () => {
+  it("uses precisely reported percentages and retains the SDK window identities", () => {
+    expect(
+      claudeOAuthUsageToWindows({
+        five_hour: { utilization: 5, utilization_precise: 5.25, resets_at: "2026-07-18T14:39:00Z" },
+        seven_day: { utilization: 79, resets_at: "2026-07-24T08:59:00+00:00" },
+        extra_usage: { utilization: 100 },
+      }),
+    ).toEqual([
+      {
+        id: "five_hour",
+        kind: "session",
+        label: "Session",
+        windowDurationMins: 300,
+        usedPercent: 5.25,
+        resetsAt: "2026-07-18T14:39:00.000Z",
+      },
+      {
+        id: "seven_day",
+        kind: "weekly",
+        label: "Weekly",
+        windowDurationMins: 10080,
+        usedPercent: 79,
+        resetsAt: "2026-07-24T08:59:00.000Z",
+      },
+    ]);
+    expect(
+      claudeOAuthUsageToWindows({ five_hour: null, seven_day: { utilization: "79" } }),
+    ).toEqual([]);
+  });
+});
 
 describe("claudeUsageResponseToLimits", () => {
   it("maps the session, weekly, and model-scoped weekly windows", () => {

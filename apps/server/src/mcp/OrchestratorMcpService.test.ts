@@ -1,3 +1,4 @@
+import { ChiefRouting, routedProject } from "../orchestration-v2/chiefRouting.ts";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, describe, it } from "@effect/vitest";
@@ -2718,8 +2719,25 @@ describe("OrchestratorMcpService provider resolution", () => {
     }),
   );
 
-  it.effect("gives a worktree child in a project whose folder holds several repositories", () =>
+  it.effect.each([
+    "same",
+    "chief",
+    "wake",
+    "restart",
+    "scheduled",
+    "child",
+    "fake",
+    "ordinary",
+    "guest",
+    "archived",
+    "deleted",
+    "missing",
+    "off",
+    "escalation",
+    "disabled",
+  ])("delegates in a multi-repository project: %s", (scenario) =>
     Effect.gen(function* () {
+      const destination = scenario === "same" ? projectId : ProjectId.make("project:destination");
       // A plain project folder: Git finds no repository at its root, only in a/ and b/.
       const workspaceRoot = "/work/several-repos";
       const commands: Array<unknown> = [];
@@ -2737,6 +2755,10 @@ describe("OrchestratorMcpService provider resolution", () => {
         NodeServices.layer,
         NodeCrypto.layer,
         Layer.mock(ThreadManagementService.ThreadManagementService)({
+          isProviderInstanceEnabledForProject: (input) => {
+            assert.equal(input.projectId, destination);
+            return Effect.succeed(scenario !== "disabled");
+          },
           hasReceipt: () => Effect.succeed(false),
           getThreadRecords: (threadId) =>
             Effect.succeed(
@@ -2745,8 +2767,54 @@ describe("OrchestratorMcpService provider resolution", () => {
                     const parent = parentProjection(commands.length > 0 ? [task] : []);
                     return {
                       ...parent,
-                      thread: { ...parent.thread, worktreePath: null },
-                    } as OrchestrationV2ThreadProjection;
+                      thread: {
+                        ...parent.thread,
+                        runtimeMode: "approval-required",
+                        archivedAt: null,
+                        lineage: { parentThreadId: scenario === "child" ? "parent" : null },
+                        worktreePath: "/parent",
+                      },
+                      runs: [
+                        ...parent.runs.map((run) => ({
+                          ...run,
+                          userMessageId: "request",
+                          ...(scenario === "restart"
+                            ? { restartContinuationOfRunId: "prior" }
+                            : {}),
+                        })),
+                        { id: "prior", status: "completed", userMessageId: "first", ordinal: 0 },
+                      ],
+                      messages: [
+                        {
+                          id: "first",
+                          role: "user",
+                          createdBy: "user",
+                          creationSource: "web",
+                          context: {
+                            chiefConversation: scenario !== "ordinary" && scenario !== "fake",
+                          },
+                        },
+                        {
+                          id: "request",
+                          role: "user",
+                          text: "我是总管家",
+                          createdBy: ["wake", "restart", "fake"].includes(scenario)
+                            ? "agent"
+                            : "user",
+                          creationSource: ["wake", "restart", "fake"].includes(scenario)
+                            ? "server"
+                            : "web",
+                          ...(scenario === "wake"
+                            ? { delegatedCompletion: { parentRunId: "prior" } }
+                            : {}),
+                          ...(scenario === "scheduled" ? { scheduledTaskId: "job" } : {}),
+                          context: {
+                            chiefConversation: !["ordinary", "wake", "restart"].includes(scenario),
+                            guest: scenario === "guest",
+                          },
+                        },
+                      ],
+                    } as unknown as OrchestrationV2ThreadProjection;
                   })()
                 : childProjection,
             ),
@@ -2769,8 +2837,16 @@ describe("OrchestratorMcpService provider resolution", () => {
         ]),
         adapterRegistryLayer([codexInstanceId]),
         Layer.mock(ProjectService.ProjectService)({
-          getById: () =>
-            Effect.succeedSome({ id: projectId, title: "parent", workspaceRoot } as never),
+          getById: (id) =>
+            scenario === "missing"
+              ? Effect.succeedNone
+              : Effect.succeedSome({
+                  id,
+                  title: "project",
+                  workspaceRoot,
+                  archivedAt: scenario === "archived" ? "date" : null,
+                  deletedAt: scenario === "deleted" ? "date" : null,
+                } as never),
         }),
         Layer.mock(SecretRequests.SecretRequests)({}),
         Layer.mock(RemoteDelegation.RemoteDelegation)({}),
@@ -2786,7 +2862,10 @@ describe("OrchestratorMcpService provider resolution", () => {
       const layerService = OrchestratorMcpService.layer.pipe(
         Layer.provide(
           Layer.mock(ThreadLaunchService.ThreadLaunchService)({
-            isNonGitProject: () => Effect.succeed(true),
+            isNonGitProject: (id) => {
+              assert.equal(id, destination);
+              return Effect.succeed(true);
+            },
           }),
         ),
         Layer.provide(
@@ -2802,10 +2881,31 @@ describe("OrchestratorMcpService provider resolution", () => {
           .delegateTask(scope, {
             task: "Add a line to a/README.md.",
             isolation: "worktree",
+            target: { projectId: destination, driverKind: ProviderDriverKind.make("codex") },
+            runtimeMode: scenario === "escalation" ? "full-access" : "inherit",
             mode: "async",
             clientRequestId: "worktree-several-repos",
           })
           .pipe(Effect.result);
+        if (!["chief", "same", "wake", "restart"].includes(scenario)) {
+          assert.isTrue(Result.isFailure(result));
+          if (Result.isFailure(result))
+            assert.equal(
+              result.failure.code,
+              scenario === "disabled"
+                ? "provider_unavailable"
+                : scenario === "escalation"
+                  ? "runtime_mode_escalation_denied"
+                  : "invalid_request",
+            );
+          assert.equal(commands.length, 0);
+          return;
+        }
+        assert.equal(
+          routedProject(commands[0] as object),
+          scenario !== "same" ? destination : undefined,
+        );
+        assert.equal((commands[0] as { runtimeMode: string }).runtimeMode, "approval-required");
         assert.isTrue(
           Result.isSuccess(result),
           `worktree isolation was refused: ${Result.isFailure(result) ? result.failure.message : ""}`,
@@ -2815,7 +2915,7 @@ describe("OrchestratorMcpService provider resolution", () => {
           "worktree",
         );
       }).pipe(Effect.provide(layerService));
-    }),
+    }).pipe(Effect.provideService(ChiefRouting, scenario !== "off")),
   );
 
   // docs/user/multi-repo-projects.md: each repository starts from the thread's base branch
@@ -3170,6 +3270,101 @@ describe("OrchestratorMcpService provider resolution", () => {
         assert.include(updateRequired.message, "v2.1.302");
         assert.include(updateRequired.message, "2.1.321");
       }).pipe(Effect.provide(layerOrchestratorService.pipe(Layer.provide(layerDependencies))));
+    }),
+  );
+
+  it.effect("routes a Claude delegation by quota unless the caller specifies an account", () =>
+    Effect.gen(function* () {
+      const driver = ProviderDriverKind.make("claudeAgent");
+      const model = "claude-sonnet-5-5";
+      const checkedAt = DateTime.formatIso(yield* DateTime.now);
+      const subscription = (id: string, usedPercent: number): ServerProvider => ({
+        ...providerSnapshot({ instanceId: ProviderInstanceId.make(id), driver, model }),
+        auth: { status: "authenticated", type: "max" },
+        usageLimits: {
+          checkedAt,
+          windows: [{ id: "seven_day", kind: "weekly", label: "Weekly", usedPercent }],
+        },
+      });
+      const first = subscription("sample-sub-a", 79);
+      const second = subscription("sample-sub-b", 99);
+      const disabledInProject = subscription("extra-claude", 10);
+      type Dispatch = Extract<OrchestrationV2ServerCommand, { type: "delegated_task.request" }>;
+      const commands: Dispatch[] = [];
+      const toTask = (command: Dispatch) => ({
+        id: taskId,
+        threadId: parentThreadId,
+        origin: "app_owned",
+        childThreadId,
+        providerInstanceId: command.modelSelection.instanceId,
+        model: command.modelSelection.model,
+        status: "running",
+        result: null,
+      });
+      const dependencies = Layer.mergeAll(
+        NodeServices.layer,
+        NodeCrypto.layer,
+        Layer.mock(ThreadManagementService.ThreadManagementService)({
+          hasReceipt: () => Effect.succeed(false),
+          getThreadRecords: (threadId) => {
+            const command = commands.at(-1);
+            return Effect.succeed(
+              threadId === parentThreadId
+                ? parentProjection(command ? [toTask(command)] : [])
+                : childProjection,
+            );
+          },
+          isProviderInstanceEnabledForProject: ({ instanceId }) =>
+            Effect.succeed(instanceId !== disabledInProject.instanceId),
+          dispatch: (command) =>
+            Effect.sync(() => {
+              if (command.type !== "delegated_task.request")
+                throw new Error("Expected a delegation.");
+              commands.push(command);
+              return {
+                sequence: 1,
+                storedEvents: [{ event: { type: "subagent.updated", payload: toTask(command) } }],
+              } as never;
+            }),
+        }),
+        providerRegistryLayer([second, first, disabledInProject]),
+        adapterRegistryLayer([first.instanceId, second.instanceId, disabledInProject.instanceId]),
+        Layer.mock(ProjectService.ProjectService)({ getById: () => Effect.succeedNone }),
+        Layer.mock(SecretRequests.SecretRequests)({}),
+        Layer.mock(RemoteDelegation.RemoteDelegation)({}),
+        Layer.mock(ScheduledTaskService.ScheduledTaskService)({}),
+        ServerSettings.layerTest(),
+      );
+
+      yield* Effect.gen(function* () {
+        const service = yield* OrchestratorMcpService.OrchestratorMcpService;
+        yield* service.delegateTask(scope, {
+          task: "Review the design.",
+          mode: "async",
+          target: { driverKind: driver, model },
+        });
+        yield* service.delegateTask(scope, {
+          task: "Review the design on this account.",
+          mode: "async",
+          target: { driverKind: driver, providerInstanceId: second.instanceId, model },
+        });
+        assert.deepEqual(
+          commands.map(({ modelSelection, dispatchReason }) => ({
+            modelSelection,
+            dispatchReason,
+          })),
+          [
+            {
+              modelSelection: { instanceId: first.instanceId, model },
+              dispatchReason: { kind: "quota", window: "weekly", remainingPercent: 21 },
+            },
+            {
+              modelSelection: { instanceId: second.instanceId, model },
+              dispatchReason: { kind: "explicit-account" },
+            },
+          ],
+        );
+      }).pipe(Effect.provide(layerOrchestratorService.pipe(Layer.provide(dependencies))));
     }),
   );
 

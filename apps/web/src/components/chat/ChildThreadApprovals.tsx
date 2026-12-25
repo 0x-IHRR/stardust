@@ -17,8 +17,10 @@ import { useAtomCommand } from "../../state/use-atom-command";
 import { ApprovalText } from "./ApprovalText";
 import { ComposerPendingApprovalActions } from "./ComposerPendingApprovalActions";
 import { PushHooksApprovalDetails } from "./PushHooksApprovalDetails";
+import { readApprovalGroups } from "./readApprovalGroups";
 
-function ChildApproval({ entry }: { entry: ChildThreadApproval }) {
+function ChildApproval({ group }: { group: ChildThreadApproval[] }) {
+  const entry = group[0]!;
   const canRespond = useEnvironmentScope(entry.thread.environmentId, AuthOrchestrationOperateScope);
   const respond = useAtomCommand(threadEnvironment.respondToApproval, { reportFailure: false });
   const gt = useGT();
@@ -44,6 +46,12 @@ function ChildApproval({ entry }: { entry: ChildThreadApproval }) {
       ) : (
         <ApprovalText text={approval.detail || approval.requestKind} />
       )}
+      {group.slice(1).map(({ approval: a }) => (
+        <div key={a.requestId}>
+          <ApprovalText text={a.detail!} />
+          {a.reason && <p>{a.reason}</p>}
+        </div>
+      ))}
       {approval.appName ? <p className="mt-2 text-muted-foreground">{approval.appName}</p> : null}
       {approval.responseCapability !== "live" ? (
         <p className="mt-2 text-warning">
@@ -58,30 +66,37 @@ function ChildApproval({ entry }: { entry: ChildThreadApproval }) {
       ) : null}
       <div className="mt-2 flex flex-wrap gap-2">
         <ComposerPendingApprovalActions
+          readCount={group.length}
           presentation="inline"
           requestId={approval.requestId}
           isResponding={responding}
           canRespond={approval.responseCapability === "live"}
           disabled={!canRespond}
           options={approval.options}
-          onRespondToApproval={async (requestId, decision) => {
+          onRespondToApproval={async (_, decision) => {
             if (!canRespond || responding) return;
             setResponding(true);
             setError(null);
-            const result = await respond({
-              environmentId: entry.thread.environmentId,
-              input: { threadId: entry.thread.threadId, requestId, decision },
-            });
-            if (result._tag === "Failure" && !isAtomCommandInterrupted(result)) {
-              const failure = squashAtomCommandFailure(result);
-              setError(
-                failure instanceof Error
-                  ? failure.message
-                  : gt("Failed to submit approval decision."),
-              );
+            const results = await Promise.all(
+              group.map(({ approval: { requestId } }) =>
+                respond({
+                  environmentId: entry.thread.environmentId,
+                  input: { threadId: entry.thread.threadId, requestId, decision },
+                }),
+              ),
+            );
+            for (const result of results) {
+              if (result._tag === "Failure" && !isAtomCommandInterrupted(result)) {
+                const failure = squashAtomCommandFailure(result);
+                setError(
+                  failure instanceof Error
+                    ? failure.message
+                    : gt("Failed to submit approval decision."),
+                );
+              }
+              if (result._tag === "Failure") break;
             }
             setResponding(false);
-            return result;
           }}
         />
       </div>
@@ -99,14 +114,14 @@ export function ChildThreadApprovals({ threadRef }: { threadRef: ScopedThreadRef
   if (approvals.length === 0) return null;
   return (
     <div className="mb-2 flex max-h-80 flex-col gap-2 overflow-auto">
-      {approvals.map((entry) => (
+      {readApprovalGroups(approvals).map((group) => (
         <ChildApproval
           key={JSON.stringify([
-            entry.thread.environmentId,
-            entry.thread.threadId,
-            entry.approval.requestId,
+            group[0]!.thread.environmentId,
+            group[0]!.thread.threadId,
+            group[0]!.approval.requestId,
           ])}
-          entry={entry}
+          group={group}
         />
       ))}
     </div>

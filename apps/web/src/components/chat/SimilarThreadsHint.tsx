@@ -3,7 +3,7 @@ import { uiText } from "../../i18n";
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import type { ScopedProjectRef, ScopedThreadRef } from "@t3tools/contracts";
 import { useNavigate } from "@tanstack/react-router";
-import { XIcon } from "lucide-react";
+import { XIcon } from "~/components/stardust-icons";
 import { useEffect, useState } from "react";
 import { type ComposerThreadTarget, useComposerDraftStore } from "../../composerDraftStore";
 import { useProjects, useVisibleThreadShells } from "../../state/entities";

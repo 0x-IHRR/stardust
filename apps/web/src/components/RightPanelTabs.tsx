@@ -57,7 +57,7 @@ import {
   TerminalSquare,
   Volume2Icon,
   VolumeOffIcon,
-} from "lucide-react";
+} from "~/components/stardust-icons";
 import {
   type KeyboardEvent as ReactKeyboardEvent,
   type MouseEvent as ReactMouseEvent,
@@ -128,7 +128,9 @@ export interface RightPanelTabsProps {
   widthStorageKey?: string;
   defaultWidth?: number;
   inlineSize?: PreviewPanelInlineSize;
+  tabBarAccessory?: ReactNode;
   layoutControls?: ReactNode;
+  onDockChange?: (docked: boolean) => void;
   surfaces: readonly RightPanelSurface[];
   environmentId: EnvironmentId | null;
   activeSurfaceId: string | null;
@@ -1469,6 +1471,7 @@ export function RightPanelTabs(props: RightPanelTabsProps) {
           : gt("Workspace panel")
       }
       mode={props.mode}
+      {...(props.onDockChange ? { onDockChange: props.onDockChange } : {})}
       {...(props.maximized !== undefined ? { maximized: props.maximized } : {})}
       {...(props.open !== undefined ? { open: props.open } : {})}
       {...(props.widthStorageKey !== undefined ? { widthStorageKey: props.widthStorageKey } : {})}
@@ -1638,6 +1641,7 @@ export function RightPanelTabs(props: RightPanelTabsProps) {
                 <span className="inline-flex">
                   <Button
                     aria-label={gt("Scroll tabs left")}
+                    data-right-panel-scroll="left"
                     disabled={!tabScrollState.canScrollLeft}
                     onClick={() => scrollTabs(-1)}
                     size="icon-xs"
@@ -1658,6 +1662,7 @@ export function RightPanelTabs(props: RightPanelTabsProps) {
                 <span className="inline-flex">
                   <Button
                     aria-label={gt("Scroll tabs right")}
+                    data-right-panel-scroll="right"
                     disabled={!tabScrollState.canScrollRight}
                     onClick={() => scrollTabs(1)}
                     size="icon-xs"
@@ -1675,6 +1680,7 @@ export function RightPanelTabs(props: RightPanelTabsProps) {
             />
           </div>
         ) : null}
+        {props.tabBarAccessory}
         {props.layoutControls}
         {ownsDesktopTitleBar && !props.layoutControls ? (
           <span

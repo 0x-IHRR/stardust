@@ -1,5 +1,5 @@
 import { SettingsGroup } from "./SettingsGroup";
-import { ChevronRightIcon } from "lucide-react";
+import { ChevronRightIcon } from "~/components/stardust-icons";
 import { type ReactNode, useState } from "react";
 
 import { cn } from "~/lib/utils";
@@ -49,7 +49,7 @@ export function FoldedSettingsSection({
                   <ChevronRightIcon
                     aria-hidden
                     className={cn(
-                      "size-4 shrink-0 transition-transform duration-150 motion-reduce:transition-none",
+                      "size-4 shrink-0 transition-transform duration-(--motion-swap) motion-reduce:transition-none",
                       open && "rotate-90",
                     )}
                   />
@@ -75,7 +75,7 @@ export function FoldedSettingsSection({
             <ChevronRightIcon
               aria-hidden
               className={cn(
-                "size-4 shrink-0 text-muted-foreground transition-transform duration-150 motion-reduce:transition-none",
+                "size-4 shrink-0 text-muted-foreground transition-transform duration-(--motion-swap) motion-reduce:transition-none",
                 open && "rotate-90",
               )}
             />

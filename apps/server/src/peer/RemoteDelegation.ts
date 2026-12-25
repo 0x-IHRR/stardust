@@ -412,6 +412,14 @@ const make = Effect.gen(function* () {
           // The driver runs there; this side only labels the task with it.
           driver: ProviderDriverKind.make("remote"),
           modelSelection: launched.modelSelection,
+          dispatchReason: {
+            kind:
+              target.providerInstanceId !== undefined
+                ? "explicit-account"
+                : target.model !== undefined
+                  ? "requested-model"
+                  : "default-account",
+          },
           remoteChild,
           completionWake: input.mode === "wait" ? "settled_only" : "always",
         })

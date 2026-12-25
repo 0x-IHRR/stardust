@@ -92,6 +92,7 @@ export const make = Effect.gen(function* () {
         environment.platform === "win32"
           ? STARDUST_WINDOWS_BRAND.description
           : environment.displayName,
+      copyright: "Copyright © 2026 星尘 Stardust",
       applicationVersion: environment.appVersion,
       version: Option.getOrElse(commitHash, () => "unknown"),
     });

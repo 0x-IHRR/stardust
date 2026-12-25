@@ -6,14 +6,22 @@
       name="viewport"
       content="width=device-width, initial-scale=1.0, viewport-fit=cover, interactive-widget=resizes-content"
     />
-    <meta name="theme-color" content="#000000" />
+    <meta name="theme-color" content="#EDEEF2" media="(prefers-color-scheme: light)" />
+    <meta name="theme-color" content="#16161A" media="(prefers-color-scheme: dark)" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-title" content="星尘" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="default" />
     <link rel="icon" href="/favicon.ico" sizes="48x48" />
     <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
     <link rel="manifest" href="/manifest.webmanifest" />
     <script>
       (() => {
-        const LIGHT_BACKGROUND = "#ffffff";
-        const DARK_BACKGROUND = "#000000";
+        // The window colours of the Stardust workbench (DESIGN.md surface-window), so the first
+        // paint is already the colour the app settles on.
+        const LIGHT_BACKGROUND = "#EDEEF2";
+        const DARK_BACKGROUND = "#16161A";
+        const WORKBENCH_MODE_STORAGE_KEY = "t3code:workbench-mode:v1";
         const CUSTOM_THEMES_STORAGE_KEY = "t3code:themes:v1";
         const ENVIRONMENT_THEMES_STORAGE_KEY = "t3code:environment-themes:v1";
         const THEME_FOLLOW_SYSTEM_STORAGE_KEY = "t3code:theme-follow-system";
@@ -21,14 +29,14 @@
         const THEME_HALVES_STORAGE_KEY = "t3code:theme-halves:v1";
         const SPLASH_COLORS = {
           light: {
-            background: "#ffffff",
-            foreground: "#262626",
-            accent: "#4f46e5",
+            background: "#EDEEF2",
+            foreground: "#18181B",
+            accent: "#7C6CFF",
           },
           dark: {
-            background: "#000000",
-            foreground: "#f5f5f5",
-            accent: "#818cf8",
+            background: "#16161A",
+            foreground: "#F2F1F7",
+            accent: "#7C6CFF",
           },
         };
         const {
@@ -263,17 +271,42 @@
             delete document.documentElement.dataset.themeSelected;
           }
           document.documentElement.classList.toggle("dark", isDark);
-          const chromeColor = customColors
-            ? isThemeColor(customColors.chrome)
-              ? customColors.chrome
-              : (customDefaults?.chrome ?? fallbackSplash.background)
-            : builtInSplash
-              ? builtInSplash.chrome
-              : isDark
-                ? DARK_BACKGROUND
-                : LIGHT_BACKGROUND;
+          // The workbench paints its own window over the theme's canvas (workdeskGlass.css), for
+          // the three looks the glass applies to: Stardust, Apple and no theme picked.
+          let storedWorkbenchMode = null;
+          try {
+            storedWorkbenchMode =
+              JSON.parse(window.localStorage.getItem(WORKBENCH_MODE_STORAGE_KEY) ?? "null")?.state
+                ?.mode ?? null;
+          } catch {}
+          const bootsWorkbench =
+            storedWorkbenchMode === "orca" &&
+            (!effectiveIsThemed || effectiveThemeId === "stardust" || effectiveThemeId === "apple");
+          if (bootsWorkbench) {
+            document.documentElement.dataset.bootWorkbench = "true";
+          } else {
+            delete document.documentElement.dataset.bootWorkbench;
+          }
+          const chromeColor = bootsWorkbench
+            ? isDark
+              ? DARK_BACKGROUND
+              : LIGHT_BACKGROUND
+            : customColors
+              ? isThemeColor(customColors.chrome)
+                ? customColors.chrome
+                : (customDefaults?.chrome ?? fallbackSplash.background)
+              : builtInSplash
+                ? builtInSplash.chrome
+                : isDark
+                  ? DARK_BACKGROUND
+                  : LIGHT_BACKGROUND;
           document.documentElement.style.backgroundColor = chromeColor;
-          if (hasSelection) {
+          if (bootsWorkbench) {
+            const splashColors = isDark ? SPLASH_COLORS.dark : SPLASH_COLORS.light;
+            for (const [name, value] of Object.entries(splashColors)) {
+              document.documentElement.style.setProperty(`--boot-${name}`, value);
+            }
+          } else if (hasSelection) {
             const splashColors = customSplash ?? builtInSplash ?? fallbackSplash;
             for (const [name, value] of Object.entries(splashColors)) {
               document.documentElement.style.setProperty(`--boot-${name}`, value);
@@ -303,32 +336,71 @@
         margin: 0;
       }
 
+      /* The workbench's window: the grey and the faint light-and-shade wash the app settles on
+         (workdeskGlass.css --lg-window), so the first paint and the app share one colour. */
+      :root {
+        --boot-wash: linear-gradient(transparent, transparent);
+      }
+
+      html[data-boot-workbench] {
+        --boot-wash:
+          radial-gradient(560px 440px at 10% 10%, rgb(255 255 255 / 0.45) 0, transparent 70%),
+          radial-gradient(620px 520px at 62% 108%, rgb(70 74 86 / 0.042) 0, transparent 70%),
+          radial-gradient(520px 420px at 94% 14%, rgb(255 255 255 / 0.33) 0, transparent 70%);
+      }
+
+      html.dark[data-boot-workbench] {
+        --boot-wash:
+          radial-gradient(560px 440px at 10% 10%, rgb(255 255 255 / 0.03) 0, transparent 70%),
+          radial-gradient(620px 520px at 62% 108%, rgb(0 0 0 / 0.15) 0, transparent 70%);
+      }
+
       body {
-        background: #ffffff;
-        color: #262626;
+        background: #edeef2;
+        color: #18181b;
         font-family:
           -apple-system, BlinkMacSystemFont, "Inter Variable", "Segoe UI", system-ui, sans-serif;
       }
 
       html.dark body {
-        background: #000000;
-        color: #f5f5f5;
+        background: #16161a;
+        color: #f2f1f7;
       }
 
+      html[data-boot-workbench] body {
+        background: var(--boot-wash), var(--boot-background, #edeef2);
+      }
+
+      /* Over the app until it is ready, then fades out (dismissBootShell) and is removed. */
       #boot-shell {
-        position: relative;
+        position: fixed;
+        inset: 0;
+        z-index: 2147483000;
         overflow: hidden;
         display: flex;
         min-height: 100%;
         align-items: center;
         justify-content: center;
-        background: inherit;
-        color: inherit;
+        background: var(--boot-wash), var(--boot-background, #edeef2);
+        color: var(--boot-foreground, #18181b);
+        opacity: 1;
+        transition: opacity 200ms cubic-bezier(0.4, 0, 0.85, 0.6);
       }
 
-      html[data-theme-selected="true"] #boot-shell {
-        background: var(--boot-background);
-        color: var(--boot-foreground);
+      html.dark #boot-shell {
+        background: var(--boot-wash), var(--boot-background, #16161a);
+        color: var(--boot-foreground, #f2f1f7);
+      }
+
+      #boot-shell[data-leaving] {
+        opacity: 0;
+        pointer-events: none;
+      }
+
+      @media (prefers-reduced-motion: reduce) {
+        #boot-shell {
+          transition: none;
+        }
       }
 
       #boot-shell-card {
@@ -364,8 +436,8 @@
       }
 
       #boot-error {
-        --boot-error-fg: #262626;
-        --boot-error-bg: #ffffff;
+        --boot-error-fg: #18181b;
+        --boot-error-bg: #edeef2;
         --boot-error-line: color-mix(in srgb, currentColor 12%, transparent);
         display: flex;
         flex-direction: column;
@@ -378,8 +450,8 @@
       }
 
       html.dark #boot-error {
-        --boot-error-fg: #f5f5f5;
-        --boot-error-bg: #000000;
+        --boot-error-fg: #f2f1f7;
+        --boot-error-bg: #16161a;
       }
 
       html[data-theme-selected="true"] #boot-error {
@@ -594,15 +666,15 @@
       }
     </script>
     <!-- vite.config.ts stamps the web build's channel into this title. -->
-    <title>Stardust</title>
+    <title>星尘 Stardust</title>
   </head>
   <body>
-    <div id="root">
-      <div id="boot-shell">
-        <div id="boot-shell-card" aria-label="Stardust splash screen">
-          <img id="boot-shell-logo" src="/apple-touch-icon.png" alt="Stardust" />
-          <p id="boot-shell-progress" role="status" aria-live="polite"></p>
-        </div>
+    <div id="root"></div>
+    <!-- Outside #root so React mounting does not remove it: it fades out once the app is ready. -->
+    <div id="boot-shell">
+      <div id="boot-shell-card" aria-label="Stardust splash screen">
+        <img id="boot-shell-logo" src="/apple-touch-icon.png" alt="Stardust" />
+        <p id="boot-shell-progress" role="status" aria-live="polite"></p>
       </div>
     </div>
     <script>

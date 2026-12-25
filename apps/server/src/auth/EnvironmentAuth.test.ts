@@ -82,6 +82,38 @@ const requestMetadata = {
 it.layer(Layer.mergeAll(NodeServices.layer, NodePlatformCrypto.layer))(
   "EnvironmentAuth.layer",
   (it) => {
+    it.effect("requires a session for LAN requests and both socket audiences", () =>
+      Effect.gen(function* () {
+        const auth = yield* EnvironmentAuth.EnvironmentAuth;
+        const sessions = yield* SessionStore.SessionStore;
+        const grant = yield* auth.issuePairingCredential();
+        const request = (cookies: Record<string, string>) =>
+          ({
+            cookies,
+            headers: { host: "192.168.1.50:3773", origin: "http://192.168.1.50:3773" },
+            method: "GET",
+            url: "/ws",
+          }) as unknown as Parameters<typeof auth.authenticateHttpRequest>[0];
+        for (const cookies of [{}, { [sessions.cookieName]: grant.credential }]) {
+          const invalid = request(cookies);
+          yield* Effect.flip(auth.authenticateHttpRequest(invalid));
+          for (const use of ["rpc", "media"] as const) {
+            yield* Effect.flip(auth.authenticateWebSocketUpgrade(invalid, use));
+          }
+        }
+        const paired = yield* auth.createBrowserSession(grant.credential, requestMetadata);
+        const valid = request({ [sessions.cookieName]: paired.sessionToken });
+        const session = yield* auth.authenticateHttpRequest(valid);
+        for (const use of ["rpc", "media"] as const) {
+          expect((yield* auth.authenticateWebSocketUpgrade(valid, use)).sessionId).toBe(
+            session.sessionId,
+          );
+        }
+      }).pipe(
+        Effect.provide(layerEnvironmentAuth({ desktopBootstrapToken: "desktop-bootstrap-token" })),
+      ),
+    );
+
     it.effect("uses the reusable dev cookie without overriding a normal scoped cookie", () =>
       Effect.gen(function* () {
         const serverAuth = yield* EnvironmentAuth.EnvironmentAuth;

@@ -99,7 +99,7 @@ function makeInstanceEntry(input: {
   };
 }
 
-it("renders real-data speed/price tags and respects low-quota priority in ModelPickerContent", async () => {
+it("shows B+ in ModelPickerContent: the icon strip and name-only rows, no quota or levels", async () => {
   using _locale = testUiLocale("zh-CN");
   const nowSpy = vi.spyOn(Date, "now").mockReturnValue(FIXED_NOW_MS);
   const envId = EnvironmentId.make("env-local");
@@ -204,28 +204,38 @@ it("renders real-data speed/price tags and respects low-quota priority in ModelP
       { router: false },
     );
 
-    // Antigravity tab: Neon shows 剩 98%, Flash shows Fast & Low-cost (quota 98% > 20%).
-    const metas = [...screen.container.querySelectorAll<HTMLElement>("[data-v9-mp-meta]")].map(
-      (node) => node.textContent,
-    );
-    expect(metas).toEqual(["4 档 · 剩 98%", "3 档 · 极速低价"]);
+    // B+: rows are the name only (no quota, no 「档」), 30 tall; an account's rows carry no logo.
+    expect(screen.container.querySelectorAll("[data-v9-mp-meta]")).toHaveLength(0);
+    expect(screen.container.textContent).not.toContain("档");
     const selected = screen.getByRole("option", { name: /Gemini 4 Neon/ }).element();
     const other = screen.getByRole("option", { name: /Gemini 3.8 Flash/ }).element();
     expect(selected.querySelectorAll("[data-v9-mp-check]")).toHaveLength(1);
     expect(other.querySelector("[data-v9-mp-check]")).toBeNull();
+    expect(selected.getBoundingClientRect().height).toBe(30);
+    expect(selected.querySelector("[data-v9-logo-chip]")).toBeNull();
+    expect(document.querySelector("[data-v9-mp-section]")?.textContent).toBe("Gemini");
 
-    // V9 Spotlight search box with its icon, Chinese placeholder, and shortcut hint.
-    const search = document.querySelector("[data-v9-mp-search]");
-    expect(search?.querySelector("[data-v9-mp-search-icon]")).not.toBeNull();
-    expect(search?.querySelector("input")?.getAttribute("placeholder")).toBe("搜索模型…");
-    expect(search?.querySelector("[data-v9-mp-search-kbd]")?.textContent).toBeTruthy();
+    // The icon strip: 「常用」 (a star) first, then each account's logo, with ‹ › to page.
+    const tabs = [...document.querySelectorAll<HTMLElement>("[data-v9-mp-tab]")];
+    expect(tabs.map((tab) => tab.getAttribute("aria-label"))).toEqual(["常用", "Gemini", "Codex"]);
+    expect(tabs[0]!.querySelector("[data-v9-mp-fav-icon]")).not.toBeNull();
+    for (const tab of tabs.slice(1)) {
+      expect(tab.textContent).toBe("");
+      expect(tab.querySelector("[data-v9-mp-tile] svg, [data-v9-mp-tile] img")).not.toBeNull();
+    }
+    expect(document.querySelector('[data-v9-mp-page="previous"]')).not.toBeNull();
+    expect(document.querySelector('[data-v9-mp-page="next"]')).not.toBeNull();
+    // The search field stays for typing but takes no room until there is a query.
+    const search = document.querySelector<HTMLElement>("[data-v9-mp-search]")!;
+    expect(search.hasAttribute("data-idle")).toBe(true);
+    expect(search.querySelector("input")?.getAttribute("placeholder")).toBe("搜索模型…");
 
-    // Codex tab: quota is 5% (<= 20%), so even Low-cost gpt-5.4-mini MUST show 剩 5% with data-low.
+    // Codex tab: even at 5% left the picker never repeats quota.
     const codexTab = screen.getByRole("button", { name: "Codex" });
     await codexTab.click();
-    const codexMetaEls = [...screen.container.querySelectorAll<HTMLElement>("[data-v9-mp-meta]")];
-    expect(codexMetaEls.map((node) => node.textContent)).toEqual(["4 档 · 剩 5%", "3 档 · 剩 5%"]);
-    expect(codexMetaEls.every((node) => node.getAttribute("data-low") === "true")).toBe(true);
+    expect(document.querySelector("[data-v9-mp-section]")?.textContent).toBe("Codex");
+    expect(screen.container.querySelectorAll("[data-v9-mp-meta]")).toHaveLength(0);
+    expect(screen.container.textContent).not.toMatch(/\d+%/);
   } finally {
     nowSpy.mockRestore();
     vi.mocked(useUsage).mockReset();

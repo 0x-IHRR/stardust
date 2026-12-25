@@ -2,7 +2,7 @@ import { uiText } from "../../i18n";
 import { useTheme } from "~/hooks/useTheme";
 import type { EnvironmentId, ThreadId, WallArtifact } from "@t3tools/contracts";
 import { memo, useEffect, useLayoutEffect, useRef, useState } from "react";
-import { animateWorkbenchOnce, workbenchEase } from "~/lib/workbenchMotion";
+import { animateWorkbenchOnce, workbenchEase, MOTION } from "~/lib/workbenchMotion";
 import {
   CheckIcon,
   ChevronDownIcon,
@@ -16,7 +16,7 @@ import {
   GlobeIcon,
   MoreHorizontalIcon,
   XIcon,
-} from "lucide-react";
+} from "~/components/stardust-icons";
 import {
   artifactCounts,
   artifactCheckLabel,
@@ -29,6 +29,7 @@ import {
 } from "../../artifactWall";
 import { artifactFileUrl, fileFromArtifact } from "../../lib/artifactWallClient";
 import { useWallArtifacts } from "../../useWallArtifacts";
+import { foldRecent } from "../workdesk/subtaskGroups";
 import { artifactsSince } from "../../artifactShelf";
 import { useQuietThreadShell } from "../../state/entities";
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
@@ -48,23 +49,48 @@ export const ArtifactWall = memo(function ArtifactWall({
   onRevise,
   revisionEnabled = false,
   active = true,
+  keepMounted = false,
   onCount,
+  compactFilters = false,
+  initialScope = "thread",
+  recentLimit,
+  foldOpen = true,
+  onFoldToggle,
 }: {
   environmentId: EnvironmentId;
   threadId: ThreadId;
   onAttach: (files: File[]) => void;
   onRevise?: (prompt: string) => boolean;
   revisionEnabled?: boolean;
-  /** An inactive wall keeps loading (for the tab count) but renders nothing, so no thumbnails load. */
+  /** An inactive wall keeps the thread count fresh and suspends project-wide gathering. */
   active?: boolean;
+  /** A previously displayed inspector panel can fade out without discarding its DOM. */
+  keepMounted?: boolean;
   onCount?: (count: number) => void;
+  /** The workbench's 产物 page opens on the whole project. */
+  compactFilters?: boolean;
+  initialScope?: "thread" | "project";
+  /**
+   * The workbench shows only this many of the newest artifacts and folds the rest into one
+   * line 「更早 N 个 ›」; opening it brings back the whole wall. Unset: the whole wall.
+   */
+  recentLimit?: number;
+  /** Whether the fold is open; the host keeps this so it survives a tab switch. */
+  foldOpen?: boolean;
+  onFoldToggle?: () => void;
 }) {
   const appearance = useTheme();
   const apple =
     (appearance.themeHalves?.[appearance.resolvedTheme] ?? appearance.theme) === "apple";
-  const [scope, setScope] = useState<"thread" | "project">("thread");
+  const [scope, setScope] = useState<"thread" | "project">(initialScope);
   const [filter, setFilter] = useState<"all" | WallArtifact["kind"]>("all");
-  const state = useWallArtifacts(environmentId, threadId, scope);
+  const scoped = useWallArtifacts(environmentId, threadId, scope, active || scope === "thread");
+  // A big project's first read takes seconds. Meanwhile this conversation's artifacts (a fast
+  // read) are shown, with a line saying the rest of the project is still being gathered.
+  const gathering = active && scope === "project" && scoped.loading;
+  const conversation = useWallArtifacts(environmentId, threadId, "thread", gathering);
+  const partial = gathering && !conversation.loading && !conversation.error;
+  const state = partial ? { ...conversation, loading: false } : scoped;
   const [durations, setDurations] = useState<Record<string, number>>({});
   const [visible, setVisible] = useState(40);
   const [selected, setSelected] = useState<WallArtifact | null>(null);
@@ -79,6 +105,8 @@ export const ArtifactWall = memo(function ArtifactWall({
   const [picked, setPicked] = useState<string[]>([]);
   const [menuFor, setMenuFor] = useState<string | null>(null);
   const [featuredVersion, setFeaturedVersion] = useState<string | null>(null);
+  // An image row the user clicked once: it takes over the preview card until the view changes.
+  const [focusedId, setFocusedId] = useState<string | null>(null);
   const filmstrip = useRef<HTMLDivElement | null>(null);
   const loadMore = useRef<HTMLDivElement | null>(null);
   const scrollRoot = useRef<HTMLDivElement | null>(null);
@@ -107,12 +135,12 @@ export const ArtifactWall = memo(function ArtifactWall({
             { opacity: 0, transform: "translateY(-6px)" },
             { opacity: 1, transform: "none" },
           ],
-          { duration: 450, easing: workbenchEase },
+          { duration: MOTION.expand, easing: workbenchEase },
         ),
       );
       stops.push(
         animateWorkbenchOnce(row, [{ opacity: 1 }, { opacity: 0 }], {
-          duration: 450,
+          duration: MOTION.expand,
           easing: workbenchEase,
           pseudoElement: "::before",
         }),
@@ -132,14 +160,26 @@ export const ArtifactWall = memo(function ArtifactWall({
     setActionError(null);
     setPicked([]);
     setFeaturedVersion(null);
+    setFocusedId(null);
   }
   const filtered = (() => artifacts.filter((a) => filter === "all" || a.kind === filter))();
   const counts = artifactCounts(artifacts);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Publish the current RPC-backed collection count to the host tab indicator.
   useEffect(() => {
-    onCount?.(counts.all);
-  }, [counts.all, onCount]);
-  const groups = groupArtifacts(filtered.slice(0, visible));
+    if (active || scope === "thread") onCount?.(counts.all);
+  }, [active, counts.all, onCount, scope]);
+  const folded = recentLimit !== undefined && !foldOpen;
+  // The newest few, by the same time the list sorts on; the rest wait behind 「更早 N 个」.
+  const recent = folded
+    ? foldRecent(
+        artifacts.toSorted((x, y) =>
+          (y.modifiedAt ?? y.createdAt).localeCompare(x.modifiedAt ?? x.createdAt),
+        ),
+        recentLimit,
+      )
+    : null;
+  const foldedHidden = recent?.hidden ?? 0;
+  const groups = groupArtifacts(recent ? [...recent.shown] : filtered.slice(0, visible));
   const images = (() => artifacts.filter((a) => a.kind === "image"))();
   const newestImage =
     filter === "all" || filter === "image"
@@ -147,16 +187,21 @@ export const ArtifactWall = memo(function ArtifactWall({
           (b.modifiedAt ?? b.createdAt).localeCompare(a.modifiedAt ?? a.createdAt),
         )[0] ?? null)
       : null;
+  const focusedImage =
+    focusedId !== null && (filter === "all" || filter === "image")
+      ? (images.find((a) => a.id === focusedId) ?? null)
+      : null;
+  const featuredBase = focusedImage ?? newestImage;
   // Versions only when the listing really holds several files at the same path.
-  const featuredVersions = newestImage
+  const featuredVersions = featuredBase
     ? images
-        .filter((a) => a.path === newestImage.path)
+        .filter((a) => a.path === featuredBase.path)
         .toSorted((a, b) =>
           (a.modifiedAt ?? a.createdAt).localeCompare(b.modifiedAt ?? b.createdAt),
         )
     : [];
   const featured =
-    featuredVersions.find((a) => artifactVersionKey(a) === featuredVersion) ?? newestImage;
+    featuredVersions.find((a) => artifactVersionKey(a) === featuredVersion) ?? featuredBase;
   // "新": touched since this thread's latest run began (same rule as the composer shelf).
   const latestRun = useQuietThreadShell(scopeThreadRef(environmentId, threadId))?.latestRun;
   const newArtifactKeys = new Set(
@@ -362,11 +407,15 @@ export const ArtifactWall = memo(function ArtifactWall({
         {a.kind === "page" ? <GlobeIcon className="size-6" /> : <FileIcon className="size-6" />}
       </div>
     );
-  if (!active) return null;
+  if (!active && !keepMounted) return null;
   return (
     <section aria-label={uiText("Artifacts")} className="min-w-0 px-3 pt-2 pb-2" data-artifact-wall>
-      {apple ? (
-        <div className="mb-3 flex items-center gap-2">
+      {folded ? (
+        <p className="px-1 pt-1 pb-1 text-[11.5px] text-muted-foreground" data-artifact-recent="">
+          最近
+        </p>
+      ) : apple || compactFilters ? (
+        <div data-wall-filters="" className="mb-3 flex items-center gap-2">
           <Menu>
             <MenuTrigger
               render={<Button size="sm" variant="secondary" />}
@@ -435,48 +484,67 @@ export const ArtifactWall = memo(function ArtifactWall({
         </div>
       ) : (
         <>
-          {" "}
-          <div className="mb-2 flex min-w-0 items-center gap-1">
-            <ToggleGroup
-              aria-label={uiText("Artifact scope")}
-              variant="segmented"
-              value={[scope]}
-              onValueChange={(next) => {
-                const value = next[0];
-                if (value !== "thread" && value !== "project") return;
-                setScope(value);
-                setFilter("all");
-              }}
-            >
-              <Toggle value="thread">{uiText("This conversation")}</Toggle>
-              <Toggle value="project">{uiText("This project")}</Toggle>
-            </ToggleGroup>
-          </div>
-          {!(state.error && artifacts.length === 0) && (
-            <div className="mb-2 flex flex-nowrap gap-0.5" aria-label={uiText("Artifact type")}>
-              {(
-                [
-                  ["all", uiText("All")],
-                  ["image", uiText("Images")],
-                  ["video", uiText("Video")],
-                  ["page", uiText("Pages")],
-                  ["document", uiText("Documents")],
-                ] as const
-              )
-                .filter(([value]) => value === "all" || counts[value] > 0)
-                .map(([value, label]) => (
-                  <Button
-                    size="micro"
-                    variant={filter === value ? "secondary" : "ghost"}
+          <div className="mb-2 flex min-w-0 flex-nowrap items-center gap-0.5">
+            {!(state.error && artifacts.length === 0) ? (
+              <div
+                // Long counts scroll sideways instead of running under the scope pop-up.
+                className="flex min-w-0 flex-1 flex-nowrap gap-0.5 overflow-x-auto [scrollbar-width:none]"
+                aria-label={uiText("Artifact type")}
+              >
+                {(
+                  [
+                    ["all", uiText("All")],
+                    ["image", uiText("Images")],
+                    ["video", uiText("Video")],
+                    ["page", uiText("Pages")],
+                    ["document", uiText("Documents")],
+                  ] as const
+                )
+                  .filter(([value]) => value === "all" || counts[value] > 0)
+                  .map(([value, label]) => (
+                    <Button
+                      size="micro"
+                      variant={filter === value ? "secondary" : "ghost"}
+                      key={value}
+                      aria-pressed={filter === value}
+                      onClick={() => setFilter(value)}
+                    >
+                      {label} {counts[value]}
+                    </Button>
+                  ))}
+              </div>
+            ) : null}
+            {/* Scope is a quieter choice than type: a pop-up at the row's end instead of a second segmented control. */}
+            <Menu>
+              <MenuTrigger
+                render={<Button size="micro" variant="ghost" className="ms-1 shrink-0" />}
+                aria-label={uiText("Artifact scope")}
+                data-artifact-scope=""
+              >
+                {scope === "thread" ? uiText("This conversation") : uiText("This project")}
+                <ChevronDownIcon className="size-3" />
+              </MenuTrigger>
+              <MenuPopup align="end">
+                {(
+                  [
+                    ["thread", uiText("This conversation")],
+                    ["project", uiText("This project")],
+                  ] as const
+                ).map(([value, label]) => (
+                  <MenuItem
                     key={value}
-                    aria-pressed={filter === value}
-                    onClick={() => setFilter(value)}
+                    onClick={() => {
+                      setScope(value);
+                      setFilter("all");
+                    }}
                   >
-                    {label} {counts[value]}
-                  </Button>
+                    {label}
+                    {scope === value ? <CheckIcon className="ml-auto size-3" /> : null}
+                  </MenuItem>
                 ))}
-            </div>
-          )}
+              </MenuPopup>
+            </Menu>
+          </div>
         </>
       )}
       {actionError ? (
@@ -484,7 +552,7 @@ export const ArtifactWall = memo(function ArtifactWall({
           {actionError}
         </p>
       ) : null}
-      {featured && !state.loading && !state.error ? (
+      {featured && !folded && !state.loading && !state.error ? (
         // The newest image as a preview card above the scrolling list (mockup .pv): 16:10 media, title, meta, versions
         // when the same file has several, then two equal-height actions.
         <div
@@ -543,7 +611,7 @@ export const ArtifactWall = memo(function ArtifactWall({
                 aria-label={uiText("Attach {name} to the composer", { name: featured.name })}
                 onClick={() => void attach(featured)}
                 data-artifact-attach
-                className="inline-flex h-8 min-w-0 items-center justify-center gap-1.5 rounded-lg bg-foreground px-2 text-xs font-medium text-background outline-none transition-opacity hover:opacity-90 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring disabled:opacity-60"
+                className="inline-flex h-8 min-w-0 items-center justify-center gap-1.5 rounded-lg bg-primary/12 px-2 text-xs font-medium text-primary outline-none transition-colors hover:bg-primary/18 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring disabled:opacity-60"
               >
                 <PlusIcon aria-hidden className="hidden size-3.5 shrink-0 @2xs:block" />
                 <span className="truncate">
@@ -589,8 +657,17 @@ export const ArtifactWall = memo(function ArtifactWall({
         className="max-h-[min(52dvh,28rem)] min-w-0 overflow-y-auto overscroll-contain"
         data-artifact-scroll
       >
+        {partial ? (
+          <p className="py-2 text-2xs text-muted-foreground" data-artifact-gathering="">
+            {uiText("Showing this conversation first; gathering the rest of the project…")}
+          </p>
+        ) : null}
         {state.loading ? (
-          <p className="py-2 text-2xs text-muted-foreground">{uiText("Loading artifacts…")}</p>
+          <p className="py-2 text-2xs text-muted-foreground">
+            {gathering
+              ? uiText("Gathering this project's artifacts; the first time takes a few seconds…")
+              : uiText("Loading artifacts…")}
+          </p>
         ) : state.error ? (
           <div className="py-2">
             <p role="alert" className="text-2xs text-muted-foreground">
@@ -600,7 +677,7 @@ export const ArtifactWall = memo(function ArtifactWall({
               {uiText("Retry loading artifacts")}
             </Button>
           </div>
-        ) : filtered.length === 0 ? (
+        ) : filtered.length === 0 && !partial ? (
           <p className="py-2 text-2xs text-muted-foreground">
             {artifacts.length
               ? uiText("No artifacts of this type")
@@ -612,9 +689,11 @@ export const ArtifactWall = memo(function ArtifactWall({
         {groups.map((group) => (
           // One row per artifact (mockup .alist/.ai): thumbnail or type, name, "新", time.
           <div key={group.label}>
-            <p className="px-1 pt-1.5 pb-1 text-2xs tracking-wider text-muted-foreground">
-              {group.label}
-            </p>
+            {folded ? null : (
+              <p className="px-1 pt-1.5 pb-1 text-2xs tracking-wider text-muted-foreground">
+                {group.label}
+              </p>
+            )}
             <ul className="flex flex-col" data-artifact-list>
               {group.artifacts.map((a) => {
                 const isPicked = picked.includes(a.id);
@@ -622,6 +701,11 @@ export const ArtifactWall = memo(function ArtifactWall({
                 const open = (event: React.MouseEvent) => {
                   if (a.kind === "image" && (event.metaKey || event.ctrlKey)) {
                     togglePick(a);
+                    return;
+                  }
+                  if (a.kind === "image" && featured?.id !== a.id && !apple && !folded) {
+                    setFocusedId(a.id);
+                    setFeaturedVersion(null);
                     return;
                   }
                   if (a.kind === "image" || isArtifactVideo(a)) compare(a);
@@ -634,6 +718,7 @@ export const ArtifactWall = memo(function ArtifactWall({
                     className={cn(
                       "artifact-wall-row group relative flex min-w-0 items-center rounded-lg hover:bg-accent/50 focus-within:bg-accent/50",
                       isPicked && "bg-accent",
+                      !apple && featured?.id === a.id && "bg-accent/60",
                     )}
                     draggable
                     onDragStart={(event) => dragArtifact(event, a)}
@@ -643,6 +728,7 @@ export const ArtifactWall = memo(function ArtifactWall({
                     }}
                     data-artifact-id={a.id}
                     data-selected={isPicked || undefined}
+                    data-featured={(!apple && featured?.id === a.id) || undefined}
                   >
                     <Tooltip>
                       <TooltipTrigger
@@ -786,7 +872,19 @@ export const ArtifactWall = memo(function ArtifactWall({
             </ul>
           </div>
         ))}
-        {visible < filtered.length ? (
+        {folded && foldedHidden > 0 ? (
+          <button
+            type="button"
+            data-artifact-fold=""
+            aria-expanded={false}
+            onClick={onFoldToggle}
+            className="mt-1 flex h-8 w-full cursor-pointer items-center gap-0.5 rounded-[9px] px-1 text-left text-[12px] text-muted-foreground transition-colors hover:text-foreground"
+          >
+            更早 {foldedHidden} 个
+            <ChevronRightIcon aria-hidden className="size-3" />
+          </button>
+        ) : null}
+        {!folded && visible < filtered.length ? (
           <div ref={loadMore} className="py-2">
             <Button size="xs" variant="ghost" onClick={() => setVisible((n) => n + 40)}>
               {uiText("Load more")}
@@ -1022,7 +1120,7 @@ export const ArtifactWall = memo(function ArtifactWall({
                           key={a.id}
                           data-film-key={artifactVersionKey(a)}
                           className={cn(
-                            "size-12 shrink-0 overflow-hidden rounded-lg transition duration-150",
+                            "size-12 shrink-0 overflow-hidden rounded-lg transition duration-(--motion-swap)",
                             isCurrent
                               ? "scale-105 opacity-100 ring-2 ring-primary ring-offset-2 ring-offset-secondary"
                               : isComparison

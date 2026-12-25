@@ -1,18 +1,29 @@
-/* oxlint-disable shadcn/no-unknown-classes -- The galaxy skin uses the local galaxyEffort.css stylesheet. */
+/* oxlint-disable shadcn/no-unknown-classes -- The slider is styled by the local galaxyEffort.css stylesheet. */
+import { LightbulbIcon } from "~/components/stardust-icons";
 import { useEffect, useRef, type CSSProperties, type PointerEvent } from "react";
 import { useUiText } from "~/i18n/useUiText";
 import { useRenderedAppearance } from "../../hooks/useTheme";
-import { StardustMark } from "../sidebar/StardustMark";
 import type { CosmicEffortOption } from "./CosmicEffortSlider";
 import {
   GALAXY_EFFORT_LABELS,
   galaxyEffortStops,
   namedGalaxyEffortLevel,
 } from "./galaxyEffortLevels";
-import { GalaxyEffortFace } from "./GalaxyEffortFace";
-import { effortThumbInset as thumbInset, mountEffortMotion } from "./galaxyEffortMotion";
+import { bindEffortFace, GalaxyEffortFace } from "./GalaxyEffortFace";
 import "./galaxyEffort.css";
+import { MOTION } from "../../lib/workbenchMotion";
 
+/** Half the 24px capsule: where the thumb's centre sits at either end. */
+export const effortThumbInset = 12;
+
+const reducedMotion = () => window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+/**
+ * 推理: a 168×24 capsule with 星宝 as the thumb (DESIGN.md 推理条). The fill runs from deep to
+ * bright violet with two layers of slowly drifting stars and a soft diagonal sheen about every
+ * 2.6s; on a level change 星宝 springs to the new stop and blinks. Everything moves with
+ * transform and opacity only, and all of it stands still under prefers-reduced-motion.
+ */
 export function GalaxyEffortSlider({
   options,
   value,
@@ -39,51 +50,35 @@ export function GalaxyEffortSlider({
     ? ui(namedLevel === undefined ? choice.label : GALAXY_EFFORT_LABELS[namedLevel]!)
     : "";
   const label = ui("Reasoning effort");
-  const host = useRef<HTMLDivElement>(null);
-  const burst = useRef<HTMLSpanElement>(null);
+  const stage = useRef<HTMLDivElement>(null);
   const previousChoice = useRef(choice?.id);
+  const dragBounds = useRef<DOMRect | null>(null);
   const position = options.length > 5 ? index / (options.length - 1) : level / 4;
 
-  const initialPosition = useRef(position);
-  const motion = useRef<ReturnType<typeof mountEffortMotion> | null>(null);
-  const dragBounds = useRef<DOMRect | null>(null);
-
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- connect the decorative canvas and SVG to the popup lifecycle
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- poses 星宝's face for the selected level
   useEffect(() => {
-    if (!host.current) return;
-    const scene = mountEffortMotion(host.current, initialPosition.current);
-    motion.current = scene;
-    return () => {
-      scene.dispose();
-      motion.current = null;
-    };
-  }, []);
+    if (!stage.current || dragBounds.current) return;
+    bindEffortFace(stage.current)(position);
+  }, [position]);
 
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- sync external selection and appearance to the imperative scene
-  useEffect(() => {
-    motion.current?.setAppearance(appearance === "light");
-    if (!dragBounds.current) motion.current?.move(position, false);
-  }, [position, appearance]);
-
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- play a single glint when the selected option changes
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- one blink as 星宝 lands on a new level
   useEffect(() => {
     const changed = previousChoice.current !== choice?.id;
     previousChoice.current = choice?.id;
-    if (
-      !changed ||
-      !host.current?.hasAttribute("data-awake") ||
-      window.matchMedia("(prefers-reduced-motion: reduce)").matches
-    )
-      return;
-    const glint = burst.current?.animate(
-      [
-        { opacity: 0, transform: "scale(.64)" },
-        { opacity: 1, offset: 0.28 },
-        { opacity: 0, transform: "scale(1.18)" },
-      ],
-      { duration: 360, easing: "ease-out" },
+    if (!changed || !stage.current || reducedMotion()) return;
+    const blinks = [...stage.current.querySelectorAll<SVGGElement>("[data-eye]")].map((eye) =>
+      eye.animate(
+        [
+          { transform: "scaleY(1)" },
+          { transform: "scaleY(0.1)", offset: 0.5 },
+          { transform: "scaleY(1)" },
+        ],
+        { duration: 200, delay: 280, easing: MOTION.ease.standard },
+      ),
     );
-    return () => glint?.cancel();
+    return () => {
+      for (const blink of blinks) blink.cancel();
+    };
   }, [choice?.id]);
 
   function select(next: number) {
@@ -91,14 +86,17 @@ export function GalaxyEffortSlider({
     if (option && option.id !== value) onChange(option.id);
   }
 
-  function move(event: PointerEvent<HTMLDivElement>, follow: boolean) {
+  function move(event: PointerEvent<HTMLDivElement>) {
     const rect = dragBounds.current;
     if (!rect) return;
     const pointerRatio =
-      (event.clientX - rect.left - thumbInset) / Math.max(1, rect.width - 2 * thumbInset);
+      (event.clientX - rect.left - effortThumbInset) /
+      Math.max(1, rect.width - 2 * effortThumbInset);
     const ratio = Math.min((stops.at(-1) ?? 4) / 4, Math.max((stops[0] ?? 0) / 4, pointerRatio));
     const target = 4 * ratio;
-    motion.current?.move(ratio, true, follow);
+    // While held, 星宝 follows the pointer between stops; on release it springs to the level.
+    event.currentTarget.style.setProperty("--gx-pos", String(ratio));
+    bindEffortFace(event.currentTarget)(ratio);
     const next =
       options.length > 5
         ? Math.round(ratio * (options.length - 1))
@@ -111,27 +109,20 @@ export function GalaxyEffortSlider({
   }
 
   return (
-    <div
-      className="gx"
-      data-mode={appearance}
-      data-lv={level}
-      ref={host}
-      onPointerEnter={() => motion.current?.wake()}
-      onPointerMove={() => motion.current?.wake()}
-      onFocus={() => motion.current?.wake()}
-    >
+    <div className="gx" data-mode={appearance} data-lv={level}>
       <div className="gx-row">
         <span className="gx-t">
-          <StardustMark className="gx-ico" />
-          {label}
+          <LightbulbIcon className="gx-ico" strokeWidth={1.9} aria-hidden />
+          {ui("Reasoning")}
         </span>
         <div
+          ref={stage}
           className="gx-stage"
           style={
             {
               "--gx-stop": position,
               "--gx-level": level,
-              "--gx-inset": `${thumbInset}px`,
+              "--gx-inset": `${effortThumbInset}px`,
             } as CSSProperties
           }
           role="slider"
@@ -167,26 +158,30 @@ export function GalaxyEffortSlider({
             dragBounds.current = event.currentTarget.getBoundingClientRect();
             event.currentTarget.dataset.dragging = "";
             event.currentTarget.setPointerCapture(event.pointerId);
-            move(event, false);
+            move(event);
           }}
           onPointerMove={(event) => {
-            if (!disabled && event.currentTarget.hasPointerCapture(event.pointerId))
-              move(event, true);
+            if (!disabled && event.currentTarget.hasPointerCapture(event.pointerId)) move(event);
           }}
           onLostPointerCapture={(event) => {
             delete event.currentTarget.dataset.dragging;
             dragBounds.current = null;
-            motion.current?.move(position, false);
+            event.currentTarget.style.removeProperty("--gx-pos");
+            bindEffortFace(event.currentTarget)(position);
           }}
         >
-          <div className="gx-ch" aria-hidden />
-          <div className="gx-fill" aria-hidden />
-          <canvas className="gx-sky" aria-hidden />
+          <div className="gx-ch" aria-hidden>
+            <div className="gx-fill">
+              <span className="gx-stars" data-layer="far" />
+              <span className="gx-stars" data-layer="near" />
+              <span className="gx-sheen" />
+            </div>
+            <div className="gx-rest" />
+          </div>
           <div className="gx-thumb" aria-hidden>
             <div className="gx-mascot">
               <GalaxyEffortFace />
             </div>
-            <span className="gx-burst" ref={burst} />
           </div>
         </div>
         <b className="gx-v">{text}</b>

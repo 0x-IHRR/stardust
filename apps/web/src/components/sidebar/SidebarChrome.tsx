@@ -1,4 +1,4 @@
-import { appBaseName } from "~/branding";
+import { appBaseName, isStardustBeta } from "~/branding";
 import { platformProfile } from "~/lib/PlatformProfile";
 import "./stardustWordmark.css";
 import { StardustMark } from "./StardustMark";
@@ -7,11 +7,12 @@ import { useMemoryProposalNotification } from "../settings/useMemoryProposalNoti
 
 import {
   ArrowLeftIcon,
+  BotIcon,
   ChartNoAxesColumnIcon,
   SettingsIcon,
   EllipsisIcon,
   ArrowRightIcon,
-} from "lucide-react";
+} from "~/components/stardust-icons";
 import type { ReactNode } from "react";
 import { T, useGT } from "gt-react";
 import { memo, useState } from "react";
@@ -26,6 +27,7 @@ import {
   type HistoryDirection,
 } from "../../navigationHistory";
 import { primaryServerKeybindingsAtom } from "../../state/server";
+import { useWorkdeskStore } from "../workdesk/workdeskStore";
 import { cn } from "../../lib/utils";
 import { useIssuesSupported, usePullRequestsSupported } from "../../state/environments";
 
@@ -47,6 +49,8 @@ import {
 } from "../ui/sidebar";
 import { Popover, PopoverPopup, PopoverTitle, PopoverTrigger } from "../ui/popover";
 import { openRecentWork } from "../../workbenchNavigation";
+import { useWorkbenchMode } from "../../workbenchMode";
+import { useOrcaBotStore } from "../orcaSidebar/orcaBotStore";
 import { readPullRequestListPreferences } from "../pullRequest/pullRequestListPreferences";
 import { readIssueListPreferences } from "../issue/issueListPreferences";
 import { IssueGlyph } from "../issue/issuePresentation";
@@ -95,7 +99,7 @@ export const SidebarChromeHeader = memo(function SidebarChromeHeader({
           {isElectron ? (
             // Back/forward stay out of sight until the pointer is in the sidebar (or a key focuses
             // them), so the titlebar row reads as traffic lights, toggle and brand only.
-            <div className="hidden items-center opacity-0 transition-opacity duration-150 focus-within:opacity-100 md:flex [[data-app-sidebar]:hover_&]:opacity-100">
+            <div className="hidden items-center opacity-0 transition-opacity duration-(--motion-swap) focus-within:opacity-100 md:flex [[data-app-sidebar]:hover_&]:opacity-100">
               <HistoryNavigationButton direction="back" onBackdrop={backdropVariant !== null} />
               <HistoryNavigationButton direction="forward" onBackdrop={backdropVariant !== null} />
             </div>
@@ -138,7 +142,7 @@ export function SidebarBrandWidthProbe({
   );
 }
 
-function HistoryNavigationButton({
+export function HistoryNavigationButton({
   direction,
   onBackdrop,
 }: {
@@ -224,7 +228,7 @@ function SidebarBrandMark({
           !alwaysShowLabel && "hidden @[9rem]/sidebar-head:inline",
         )}
       >
-        {platformProfile.isWindowsDesktop ? appBaseName() : uiText("Stardust")}
+        {platformProfile.isWindowsDesktop || isStardustBeta ? appBaseName() : uiText("Stardust")}
       </span>
     </span>
   );
@@ -266,6 +270,9 @@ const SidebarUtilityMenu = memo(function SidebarUtilityMenu({
   });
   const pullRequestsSupported = usePullRequestsSupported();
   const legacySidebarEnabled = useLegacySidebarEnabled();
+  const workbenchMode = useWorkbenchMode((state) => state.mode);
+  const setWorkbenchMode = useWorkbenchMode((state) => state.setMode);
+  const setOrcaPanel = useOrcaBotStore((state) => state.setActivePanel);
   const [moreOpen, setMoreOpen] = useState(false);
   useMemoryProposalNotification();
   const issuesSupported = useIssuesSupported();
@@ -335,6 +342,25 @@ const SidebarUtilityMenu = memo(function SidebarUtilityMenu({
             icon={<ChartNoAxesColumnIcon />}
             label={gt("Usage")}
             onClick={handleUsageClick}
+          />
+          <SidebarUtilityItem
+            icon={
+              <BotIcon
+                className={cn(
+                  workbenchMode === "orca" && "text-[var(--stardust-accent,var(--primary))]",
+                )}
+              />
+            }
+            label={
+              workbenchMode === "orca" ? "切回原版星尘侧栏" : "切换 Orca + BOT 指挥台侧栏（实验版）"
+            }
+            onClick={() => {
+              // Entering the workbench opens the chief's conversation (or the last session),
+              // never 今日简报 stacked over an empty draft.
+              setOrcaPanel(null);
+              if (workbenchMode !== "orca") useWorkdeskStore.getState().requestEntry();
+              setWorkbenchMode(workbenchMode === "orca" ? "custom" : "orca");
+            }}
           />
           {archiveSlot}
         </>

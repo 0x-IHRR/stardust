@@ -155,7 +155,7 @@ export const OrchestratorMcpTarget = Schema.Struct({
   projectId: Schema.optional(
     ProjectId.annotate({
       description:
-        "With `environmentId`: its project to run in. Default: the one with this project's repository.",
+        "Local: only the chief assistant with routing enabled may select another active project (shared uses its root, worktree uses its HEAD). With `environmentId`: its project to run in. Default: the one with this project's repository.",
     }),
   ),
 });

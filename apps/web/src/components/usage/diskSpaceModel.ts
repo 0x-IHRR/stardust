@@ -124,7 +124,7 @@ const shellQuote = (value: string) => `'${value.replaceAll("'", `'\\''`)}'`;
  * removing anything.
  */
 export function backupCopyCommand(paths: ReadonlyArray<string>): string {
-  const destination = "/Volumes/<external-drive>/T3-backups/";
+  const destination = "/Volumes/<external-drive>/Stardust-backups/";
   return [
     `mkdir -p ${shellQuote(destination)}`,
     ...paths.map((path) => `rsync -a ${shellQuote(path)} ${shellQuote(destination)}`),

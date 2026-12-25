@@ -8,7 +8,7 @@ import {
   WorkflowIcon,
   WrenchIcon,
   XIcon,
-} from "lucide-react";
+} from "~/components/stardust-icons";
 
 import { projectSemanticIcon, StarburstLineIcon } from "./projectSemanticIcon";
 

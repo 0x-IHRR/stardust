@@ -72,6 +72,13 @@ function groupSummaryLabel(label: string, text: typeof uiText): string | null {
 }
 const COMMAND_VERB_LABEL = /^(Running|Ran|Failed|Declined|Stopped) (\S+)$/;
 export function conversationLabel(label: string, text: typeof uiText): string {
+  if (
+    label ===
+    "T3 could not confirm Claude bypass permissions here, so Full access is running with approval checks."
+  )
+    return text(
+      "Claude could not confirm that approvals can be skipped. Full access still requires approval checks.",
+    );
   const commands = /^Ran (\d+) commands?(?: and used browser (\d+) times?)?$/.exec(label);
   if (commands)
     return commands[2]

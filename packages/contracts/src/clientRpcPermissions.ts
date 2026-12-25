@@ -15,6 +15,7 @@ import {
 } from "./auth.ts";
 import { PeerLinkLinkPairingInput } from "./peerLink.ts";
 import { ORCHESTRATION_V2_WS_METHODS } from "./orchestrationV2.ts";
+import { ORG_WS_METHODS } from "./organization.ts";
 import { WS_METHODS } from "./rpc.ts";
 
 /** Incremental client enforcement; the server still authorizes every request. */
@@ -35,6 +36,8 @@ export const CLIENT_GUARDED_RPC_SCOPES = {
   [WS_METHODS.serverCheckSecretSource]: AuthSettingsWriteScope,
   // Listing models spends the stored API key, so only those who can choose a model may.
   [WS_METHODS.serverSuggestSidebarCategories]: AuthOrchestrationOperateScope,
+  // Classifying spends a model call, so only those who can start a turn may.
+  [WS_METHODS.serverClassifyTurnIntent]: AuthOrchestrationOperateScope,
   [WS_METHODS.serverListTextGeneratorModels]: AuthSettingsWriteScope,
   [WS_METHODS.serverRefreshProviders]: AuthOrchestrationReadScope,
   [WS_METHODS.pullRequestsRunAction]: AuthSourceControlWriteScope,
@@ -59,6 +62,7 @@ export const CLIENT_GUARDED_RPC_SCOPES = {
   // Writing a guide runs a model on this environment's providers, which reading one does not.
   [WS_METHODS.pullRequestsGenerateReviewGuide]: AuthOrchestrationOperateScope,
   [WS_METHODS.projectsCreateFromThread]: AuthOrchestrationOperateScope,
+  [WS_METHODS.threadsMoveWorkspace]: AuthOrchestrationOperateScope,
   [WS_METHODS.sourceControlCloneRepository]: AuthSourceControlWriteScope,
   [WS_METHODS.sourceControlPublishRepository]: AuthSourceControlWriteScope,
   [WS_METHODS.sourceControlStar]: AuthSourceControlWriteScope,
@@ -83,6 +87,18 @@ export const CLIENT_GUARDED_RPC_SCOPES = {
 
   // Starts an agent session on this environment that can read its logs and database.
   [WS_METHODS.serverPrepareTriage]: AuthOrchestrationOperateScope,
+  [ORG_WS_METHODS.getSnapshot]: AuthOrchestrationReadScope,
+  [ORG_WS_METHODS.subscribe]: AuthOrchestrationReadScope,
+  [ORG_WS_METHODS.previewAssignment]: AuthOrchestrationOperateScope,
+  [ORG_WS_METHODS.dispatch]: AuthOrchestrationOperateScope,
+  [ORG_WS_METHODS.answerDecision]: AuthOrchestrationOperateScope,
+  [ORG_WS_METHODS.deleteBot]: AuthOrchestrationOperateScope,
+  [ORG_WS_METHODS.upsertBot]: AuthOrchestrationOperateScope,
+  [ORG_WS_METHODS.setDutyActive]: AuthOrchestrationOperateScope,
+  [ORG_WS_METHODS.revokeDuty]: AuthOrchestrationOperateScope,
+  [ORG_WS_METHODS.convertWorkItem]: AuthOrchestrationOperateScope,
+  [ORG_WS_METHODS.cancelWorkItem]: AuthOrchestrationOperateScope,
+  [ORG_WS_METHODS.importLegacyBots]: AuthOrchestrationOperateScope,
   [WS_METHODS.scheduledTasksUpsert]: AuthOrchestrationOperateScope,
   [WS_METHODS.scheduledTasksSetEnabled]: AuthOrchestrationOperateScope,
   [WS_METHODS.scheduledTasksDelete]: AuthOrchestrationOperateScope,

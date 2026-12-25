@@ -210,6 +210,7 @@ export const ComposerFooterPrimaryActions = memo(function ComposerFooterPrimaryA
     canAdvance: boolean;
     isResponding: boolean;
     isComplete: boolean;
+    onSkip?: (() => void) | null;
   } | null;
   isRunning: boolean;
   canInterrupt: boolean;
@@ -297,7 +298,7 @@ export function ComposerModelPicker({
   readonly onProviderModelSelect: (
     instanceId: ProviderInstanceId,
     model: string,
-    options?: { focusComposer?: boolean },
+    options?: { focusComposer?: boolean; routed?: boolean },
   ) => void;
 }) {
   const { instanceEntries, modelOptionsByInstance } = pickerProps;

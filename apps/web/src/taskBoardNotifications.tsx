@@ -7,6 +7,7 @@ import { getClientSettings } from "./hooks/useSettings";
 import { hasDesktopNotifications } from "./threadNotifications";
 import { useTaskBoard, startTaskBoardPolling, requestTaskBoardCard } from "./taskBoard";
 import {
+  boardDisposition,
   canPresentBoardTask,
   readBoardDelivery,
   boardSummaryDay,
@@ -50,8 +51,7 @@ export function startTaskBoardNotifications(
           if (
             !settings.inAppNotificationsEnabled ||
             !data.tasks.some(
-              (t) =>
-                t.notify_key === key && !t.snoozed && (t.state === "user" || t.state === "blocked"),
+              (t) => t.notify_key === key && boardDisposition(t, now.getTime()) === "action",
             )
           ) {
             toastManager.close(id);
@@ -109,7 +109,11 @@ export function startTaskBoardNotifications(
           }
         }
         const day = boardSummaryDay(now);
+        const waiting =
+          useTaskBoard.getState().deskWaiting ??
+          data.tasks.filter((t) => boardDisposition(t, now.getTime()) === "action").length;
         if (
+          waiting > 0 &&
           shouldPresentBoardSummary(now, delivery.summary) &&
           hasDesktopNotifications(settings.notificationMode) &&
           typeof Notification !== "undefined" &&
@@ -117,10 +121,7 @@ export function startTaskBoardNotifications(
         ) {
           try {
             desktop = new Notification(uiText("Today’s tasks"), {
-              body: uiText(
-                "{user} waiting for you · {blocked} blocked · {stale} idle over 3 days",
-                { user: data.counts.user, blocked: data.counts.blocked, stale: data.counts.stale },
-              ),
+              body: `有 ${waiting} 件事等你处理`,
               tag: "t3-task-board-daily",
               silent: true,
             });

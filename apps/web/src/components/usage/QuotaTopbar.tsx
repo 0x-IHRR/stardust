@@ -2,23 +2,28 @@ import { UsageSegments } from "./UsageSegments";
 import { Toggle } from "../ui/toggle-group";
 import { useLocale } from "gt-react";
 import { useAtomValue } from "@effect/atom-react";
-import { AuthProvidersManageScope } from "@t3tools/contracts";
+import { AuthProvidersManageScope, type ProviderInstanceId } from "@t3tools/contracts";
 import { refreshUsageLimits } from "@t3tools/client-runtime/state/usage";
 import {
   ArrowDownIcon,
   ArrowLeftIcon,
   ArrowUpIcon,
   ChevronDownIcon,
+  ChevronRightIcon,
+  Clock3Icon,
   GaugeIcon,
   RefreshCwIcon,
   SlidersHorizontalIcon,
-} from "lucide-react";
+  ZapIcon,
+} from "~/components/stardust-icons";
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from "react";
 import { useNavigate, useParams } from "@tanstack/react-router";
 import { resolveThreadProviderStack } from "@t3tools/client-runtime/state/models";
 import { useQuietThreadShell } from "../../state/entities";
 import { useConnectedEnvironmentIds } from "../../state/environments";
-import { resolveThreadRouteRef } from "../../threadRoutes";
+import { scopedThreadKey } from "@t3tools/client-runtime/environment";
+import { resolveThreadRouteTarget } from "../../threadRoutes";
+import { useComposerQuotaSources } from "../chat/composerQuotaSource";
 import { readUiLocale, uiText as copy } from "~/i18n";
 import { useLocalStorage } from "../../hooks/useLocalStorage";
 import { environmentPresentations } from "../../state/presentation";
@@ -37,12 +42,15 @@ import {
   QUOTA_PREFERENCES_KEY,
   QUOTA_TOPBAR_FRESH_MS,
   QUOTA_TOPBAR_REFRESH_MS,
+  isQuotaLow,
   QuotaPreferencesSchema,
   createQuotaAccountsSelector,
-  migrateQuotaPreferences,
+  reconcileQuotaPreferences,
   pinnedQuotaIdentity,
   quotaPins,
   quotaShownIds,
+  quotaInstanceEnvironment,
+  workdeskQuotaAccounts,
   quotaState,
   quotaWindow,
   sortQuotaAccounts,
@@ -51,8 +59,11 @@ import {
   type QuotaProfileMigration,
 } from "./quotaTopbarModel";
 import styles from "./quotaTopbar.module.css";
+import { shortQuotaName } from "../workdesk/workdeskCardLogic";
 import { useStableCallback } from "../../hooks/useStableCallback";
 import { quotaPlanLabel, quotaWindowLabel } from "./usageQuotaPresentation";
+import { formatUsd, orgUsageSummary } from "../organization/orgLogic";
+import { useOrgPrefs, useOrgSnapshot } from "../../state/organization";
 
 function windowName(window: NonNullable<ReturnType<typeof quotaWindow>>, compact = false) {
   if (window.id === "3p-weekly") return copy("Claude/GPT shared · wk");
@@ -145,17 +156,21 @@ function QuotaIcon({
   remaining,
   dim = false,
   compact = false,
+  small = false,
 }: {
   readonly account: QuotaAccount;
   readonly remaining: number | null;
   readonly dim?: boolean;
   readonly compact?: boolean;
+  /** The workbench capsule: the brand logo inside a 22px ring. */
+  readonly small?: boolean;
 }) {
   return (
     <span
       className={styles["quota-ring"]}
       data-dim={dim || undefined}
       data-compact={compact || undefined}
+      data-small={small || undefined}
       data-driver={account.driver}
       data-remaining={remaining ?? undefined}
       data-apple-low={remaining !== null && remaining <= 30 ? "" : undefined}
@@ -166,8 +181,8 @@ function QuotaIcon({
         <ProviderInstanceIcon
           driverKind={account.driver}
           displayName={account.title}
-          className="size-5"
-          iconClassName="size-3.5"
+          className={small ? "size-4" : "size-5"}
+          iconClassName={small ? "size-3" : "size-3.5"}
         />
       ) : (
         <span />
@@ -175,8 +190,154 @@ function QuotaIcon({
     </span>
   );
 }
-/** The popup's open spring (apple.css, 360ms) plus a frame; deferred work starts after it settles. */
-const QUOTA_OPEN_SETTLE_MS = 380;
+function workdeskWindowName(window: QuotaWindowRow, compact = false) {
+  if (readUiLocale() === "zh-CN") {
+    if (
+      window.kind === "weekly" &&
+      (/^(weekly|week)$/i.test(window.label) || window.label === copy("Weekly"))
+    )
+      return copy(compact ? "Weekly left" : "Weekly");
+    if (window.kind === "session" && /^(session|5h|5 hours?|five hour)$/i.test(window.label))
+      return compact ? windowName(window, true) : copy("Current window");
+  }
+  return windowName(window, compact);
+}
+
+function WorkdeskQuotaDetail({
+  account,
+  modelLabel,
+  fast,
+  now,
+  refreshing,
+  refresh,
+  showAll,
+  showUsage,
+}: {
+  readonly account: QuotaAccount;
+  readonly modelLabel: string | undefined;
+  readonly fast: boolean;
+  readonly now: number;
+  readonly refreshing: boolean;
+  readonly refresh: () => void;
+  readonly showAll: () => void;
+  readonly showUsage: () => void;
+}) {
+  const windows =
+    account.limits?.unavailable?.reason === "unsupported"
+      ? []
+      : (account.limits?.windows ?? []).toSorted(
+          (a, b) => Number(b.kind === "weekly") - Number(a.kind === "weekly"),
+        );
+  const note = !account.connected
+    ? copy("Offline · showing cached data")
+    : account.failed
+      ? copy("Probe failed; showing cached data")
+      : "";
+  const stamp = latestStamp([account]);
+  return (
+    <div data-workdesk-quota-detail={account.id} className={styles["workdesk-detail"]}>
+      <div className="flex items-center gap-2 border-b border-border/70 pb-2.5">
+        <ProviderInstanceIcon
+          driverKind={account.driver}
+          displayName={account.title}
+          className="size-5 shrink-0"
+        />
+        <PopoverTitle className="min-w-0 truncate" title={fullName(account)}>
+          {account.title}
+        </PopoverTitle>
+        {modelLabel ? (
+          <span className="min-w-0 truncate text-xs text-muted-foreground" title={modelLabel}>
+            {modelLabel}
+          </span>
+        ) : null}
+        <Button
+          variant="ghost-muted"
+          className="ml-auto shrink-0"
+          size="icon-sm"
+          disabled={refreshing}
+          aria-label={copy("Refresh quotas")}
+          onClick={refresh}
+        >
+          <RefreshCwIcon className={refreshing ? "motion-safe:animate-spin" : undefined} />
+        </Button>
+      </div>
+      {fast ? (
+        <p
+          data-quota-fast=""
+          className="mt-2.5 flex items-center gap-1 text-xs text-amber-700 dark:text-amber-300"
+        >
+          <ZapIcon className="size-3 fill-current" aria-hidden />
+          {copy("Fast mode uses more quota")}
+        </p>
+      ) : null}
+      <div className={styles["workdesk-windows"]}>
+        {windows.map((window) => {
+          const { remaining, state } = quotaState(account, window, now);
+          const value = state === "reset" ? null : remaining;
+          const reset = resetLabel(window, now);
+          return (
+            <div key={window.kind + ":" + window.id} data-quota-window={window.kind}>
+              <div className="flex items-baseline justify-between gap-3">
+                <span className="font-medium">{workdeskWindowName(window)}</span>
+                <span className="shrink-0 text-xs text-muted-foreground">
+                  {value !== null ? (
+                    <>
+                      {state === "stale" ? stateLabel(state) : copy("Left")}{" "}
+                      <strong className="ml-1 text-sm font-semibold text-foreground tabular-nums">
+                        {value}%
+                      </strong>
+                    </>
+                  ) : (
+                    stateLabel(state)
+                  )}
+                </span>
+              </div>
+              {value !== null ? (
+                <div
+                  className={styles["workdesk-track"]}
+                  data-low={(state === "current" && isQuotaLow(value, true)) || undefined}
+                  aria-hidden
+                >
+                  <i style={{ width: value + "%" }} />
+                </div>
+              ) : null}
+              {reset ? (
+                <span className="text-xs text-muted-foreground" data-quota-reset-line="">
+                  {reset}
+                </span>
+              ) : null}
+            </div>
+          );
+        })}
+        {!windows.length ? <p>{copy("Quota unavailable")}</p> : null}
+        {note ? <p className="text-xs text-muted-foreground">{note}</p> : null}
+      </div>
+      <div className="mb-2.5 flex items-center justify-between gap-2 text-xs text-muted-foreground">
+        <span>{stamp ? copy("Updated ") + stamp : null}</span>
+        <button
+          type="button"
+          className="cursor-pointer rounded px-1.5 py-1 hover:bg-accent hover:text-foreground"
+          onClick={showAll}
+        >
+          {copy("All accounts")}
+        </button>
+      </div>
+      <button
+        type="button"
+        data-workdesk-full-usage=""
+        onClick={showUsage}
+        className="flex w-full cursor-pointer items-center gap-2 border-t border-border/70 pt-3 text-[13px] hover:text-muted-foreground"
+      >
+        <GaugeIcon className="size-4" aria-hidden />
+        {copy("Full usage")}
+        <ChevronRightIcon className="ml-auto size-3.5" aria-hidden />
+      </button>
+    </div>
+  );
+}
+
+/** The popup's open spring (apple.css, 180ms) plus a frame; deferred work starts after it settles. */
+const QUOTA_OPEN_SETTLE_MS = 200;
 function placeQuotaPopupOrigin(
   popup: HTMLElement | null,
   host: HTMLElement | null,
@@ -196,6 +357,122 @@ function placeQuotaPopupOrigin(
   return true;
 }
 
+export interface QuotaBotUsage {
+  readonly overnight: number;
+  readonly botsToday: number;
+  readonly budget: number | null;
+  readonly rows: ReadonlyArray<{
+    readonly id: string;
+    readonly label: string;
+    readonly usd: number;
+  }>;
+}
+
+/** The small settings area at the foot of the popover: one switch per row, hints on hover. */
+export interface QuotaRules {
+  /** Null while no organization is live: the rule has nothing to pause yet. */
+  readonly pauseLowPriority: boolean | null;
+  readonly onPauseLowPriority: (value: boolean) => void;
+}
+
+/** 「Bot 今日 $4.9 / $10」: the one-line total shown on the folded 谁在用 header. */
+export function quotaBotsTotal(bots: QuotaBotUsage): string {
+  return bots.budget !== null
+    ? `Bot 今日 ${formatUsd(bots.botsToday)} / ${formatUsd(bots.budget)}`
+    : `Bot 今日 ${formatUsd(bots.botsToday)}`;
+}
+
+/** 「谁在用（今天）」, folded by default: the user's own spend apart from each Bot's, and the Bot budget. */
+function QuotaBotsSection({ bots }: { readonly bots: QuotaBotUsage }) {
+  const [expanded, setExpanded] = useState(false);
+  const share = bots.budget ? Math.min(100, (bots.botsToday / bots.budget) * 100) : null;
+  return (
+    <section
+      aria-label="谁在用（今天）"
+      className={styles["quota-bots"]}
+      data-quota-bots-section=""
+    >
+      <button
+        type="button"
+        className={styles["quota-bots-head"]}
+        aria-expanded={expanded}
+        onClick={() => setExpanded((value) => !value)}
+      >
+        <ChevronRightIcon aria-hidden className={styles["quota-bots-chevron"]} />
+        <span className={styles["quota-bots-title"]}>谁在用（今天）</span>
+        <span className={styles["quota-bots-total"]} data-quota-bots-total="">
+          {quotaBotsTotal(bots)}
+        </span>
+      </button>
+      {expanded ? (
+        <div className={styles["quota-bots-body"]}>
+          <ul className={styles["quota-bots-rows"]}>
+            {bots.rows.map((row) => (
+              <li key={row.id}>
+                <span>{row.label}</span>
+                <span>{formatUsd(row.usd)}</span>
+              </li>
+            ))}
+          </ul>
+          {bots.budget !== null && share !== null ? (
+            <div className={styles["quota-bots-budget"]}>
+              <span>Bot 预算</span>
+              <span className={styles["quota-bots-bar"]} aria-hidden>
+                <i style={{ width: `${share}%` }} data-low={share >= 80 || undefined} />
+              </span>
+              <span>
+                {formatUsd(bots.botsToday)} / {formatUsd(bots.budget)}
+              </span>
+            </div>
+          ) : null}
+        </div>
+      ) : null}
+    </section>
+  );
+}
+
+function QuotaRuleRow({
+  label,
+  hint,
+  checked,
+  onChange,
+}: {
+  readonly label: string;
+  readonly hint: string;
+  readonly checked: boolean;
+  readonly onChange: (value: boolean) => void;
+}) {
+  return (
+    <Tooltip>
+      <TooltipTrigger render={<label className={styles["quota-rule"]} data-quota-rule="" />}>
+        <span>{label}</span>
+        <Switch
+          aria-label={label}
+          checked={checked}
+          onCheckedChange={(next) => onChange(Boolean(next))}
+        />
+      </TooltipTrigger>
+      <TooltipPopup side="top">{hint}</TooltipPopup>
+    </Tooltip>
+  );
+}
+
+function QuotaRulesSection({ rules }: { readonly rules: QuotaRules }) {
+  if (rules.pauseLowPriority === null) return null;
+  return (
+    <section aria-label="额度规则" className={styles["quota-rules"]} data-quota-rules="">
+      {rules.pauseLowPriority !== null ? (
+        <QuotaRuleRow
+          label="快用完时先暂停低优先级职责"
+          hint="额度快用完时，先暂停低优先级的职责，再来问你。"
+          checked={rules.pauseLowPriority}
+          onChange={rules.onPauseLowPriority}
+        />
+      ) : null}
+    </section>
+  );
+}
+
 export function QuotaTopbarView({
   accounts: reportedAccounts,
   now,
@@ -206,6 +483,11 @@ export function QuotaTopbarView({
   onUsage,
   onOpenChange,
   current = null,
+  modelLabel,
+  fast = false,
+  bots = null,
+  rules = null,
+  variant = "header",
 }: {
   readonly accounts: readonly QuotaAccount[];
   readonly now: number;
@@ -217,7 +499,16 @@ export function QuotaTopbarView({
   readonly onOpenChange?: (open: boolean) => void;
   /** The open thread's provider instance, whose login is shown first while following is on. */
   readonly current?: { readonly environmentId: string; readonly instanceId: string } | null;
+  readonly modelLabel?: string | undefined;
+  readonly fast?: boolean | undefined;
+  /** What Bots spent: the 「夜间」 segment and the popover's 「谁在用」 and Bot budget. */
+  readonly bots?: QuotaBotUsage | null;
+  /** The low-priority pause rule, when available. */
+  readonly rules?: QuotaRules | null;
+  /** The workbench has a single login and its remaining quota. The regular header keeps its pins. */
+  readonly variant?: "header" | "workdesk";
 }) {
+  const workdesk = variant === "workdesk";
   const [open, setOpen] = useState(false);
   const [view, setView] = useState<"overview" | "all" | "settings">("overview");
   // Which top-bar chip opened the panel (for aria-expanded); rows no longer collapse.
@@ -229,7 +520,7 @@ export function QuotaTopbarView({
   const anchorRef = useRef<HTMLButtonElement>(null);
   const popupRef = useRef<HTMLDivElement>(null);
   // V11 smoothness: the automatic quota probe re-renders provider state app-wide, so it starts
-  // only after the 360ms open spring instead of competing with it for frames.
+  // only after the 180ms open spring instead of competing with it for frames.
   const refreshTimerRef = useRef<number | null>(null);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- clears the deferred open-refresh timeout on unmount
   useEffect(
@@ -267,12 +558,23 @@ export function QuotaTopbarView({
   const accounts = reportedAccounts.map((account) => pinnedQuotaIdentity(account, preferences));
   const pins = quotaPins(preferences, accounts);
   const shown = quotaShownIds(preferences, accounts, current);
-  const selected = sortQuotaAccounts(
+  const sorted = sortQuotaAccounts(
     shown.ids.flatMap((id) => accounts.find((a) => a.id === id) ?? []),
     preferences,
     now,
     shown.followedId,
   );
+  const selected = workdesk
+    ? workdeskQuotaAccounts(
+        sorted,
+        shown.followedId,
+        current !== null && preferences.followSession !== false,
+      )
+    : sorted;
+  const compact = workdesk && view === "overview" ? selected[0] : undefined;
+  const followsModel = selected[0]?.id === shown.followedId;
+  const fastBadge = workdesk && fast && followsModel;
+  const fastHint = copy("Fast mode uses more quota");
   const update = (patch: Partial<QuotaPreferences>) => onPreferences({ ...preferences, ...patch });
   const choose = (id: string, checked: boolean) => {
     if (checked && pins.length >= 4) {
@@ -328,17 +630,23 @@ export function QuotaTopbarView({
       ref={topbarRef}
       className={styles["quota-topbar"]}
       data-quota-topbar=""
+      data-variant={workdesk ? "workdesk" : undefined}
       data-names={preferences.showNames}
       data-has-chips={selected.length > 0 || undefined}
     >
-      <button
-        type="button"
-        className={styles["quota-summary"]}
-        onClick={(event) => show(null, event.currentTarget)}
+      {workdesk && selected.length > 0 ? null : (
+        <button
+          type="button"
+          className={styles["quota-summary"]}
+          onClick={(event) => show(null, event.currentTarget)}
+        >
+          {remainingLabel}
+        </button>
+      )}
+      <div
+        className={styles["quota-chips"]}
+        data-quota-segments={workdesk ? selected.length : undefined}
       >
-        {remainingLabel}
-      </button>
-      <div className={styles["quota-chips"]}>
         {selected.map((account) => {
           const window = quotaWindow(account, preferences),
             status = quotaState(account, window, now);
@@ -347,14 +655,20 @@ export function QuotaTopbarView({
             (status.state === "stale" || status.state === "reset") && Number.isFinite(checkedAt)
               ? ` ${new Date(checkedAt).toLocaleTimeString(readUiLocale(), { hour: "2-digit", minute: "2-digit" })}`
               : "";
-          const label = copy("{provider} · {plan} · {window} · {state}{time} · {remaining}%", {
-            provider: fullName(account),
-            plan: quotaPlanLabel(account.alias),
-            window: window ? windowName(window) : "",
-            state: stateLabel(status.state),
-            time: readTime,
-            remaining: status.remaining === null ? "–" : status.remaining,
-          });
+          // One short line: 「Claude 81 号 · 本周 · 剩 23%」. Name, window and state are each said
+          // once; the panel behind the click has the plan and reset time.
+          const stateText = stateLabel(status.state);
+          const label = [
+            account.title,
+            fastBadge ? fastHint : "",
+            window ? windowParts(window).name : "",
+            stateText ? `${stateText}${readTime}` : "",
+            status.remaining === null || (workdesk && status.state === "reset")
+              ? ""
+              : copy("{remaining}% left", { remaining: status.remaining }),
+          ]
+            .filter(Boolean)
+            .join(" · ");
           return (
             <Tooltip key={account.id}>
               <TooltipTrigger
@@ -365,7 +679,8 @@ export function QuotaTopbarView({
                     data-quota-id={account.id}
                     data-current={account.id === shown.followedId || undefined}
                     data-low={
-                      (status.state === "current" && (status.remaining ?? 100) <= 20) || undefined
+                      (status.state === "current" && isQuotaLow(status.remaining, workdesk)) ||
+                      undefined
                     }
                     data-stale={status.state !== "current" || undefined}
                     aria-label={label}
@@ -379,19 +694,41 @@ export function QuotaTopbarView({
               >
                 <QuotaIcon
                   account={account}
-                  remaining={status.remaining}
+                  remaining={workdesk && status.state === "reset" ? null : status.remaining}
                   dim={status.state !== "current"}
-                  compact
+                  compact={!workdesk}
+                  small={workdesk}
                 />
-                {preferences.showNames ? (
+                {workdesk || preferences.showNames ? (
                   <span className={styles["quota-chip-name"]} data-quota-name="">
-                    {account.title}
+                    {workdesk ? account.title : shortQuotaName(account.title)}
                   </span>
                 ) : null}
-                <span className={styles["quota-chip-value"]}>
-                  {status.remaining === null ? "–" : `${status.remaining}%`}
-                </span>
-                {!sharedWindow && window ? (
+                {workdesk ? (
+                  <>
+                    <span className={styles["workdesk-remaining"]} data-quota-remaining="">
+                      {status.state === "current" && window
+                        ? workdeskWindowName(window, true)
+                        : stateLabel(status.state)}
+                      {status.remaining !== null && status.state !== "reset" ? (
+                        <b>{status.remaining}%</b>
+                      ) : null}
+                    </span>
+                    {fastBadge ? (
+                      <ZapIcon
+                        data-quota-fast=""
+                        className="size-3.5 shrink-0 fill-current text-amber-600 dark:text-amber-300"
+                        aria-hidden
+                      />
+                    ) : null}
+                    <ChevronDownIcon className="size-3 shrink-0" aria-hidden />
+                  </>
+                ) : (
+                  <span className={styles["quota-chip-value"]}>
+                    {status.remaining === null ? "–" : `${status.remaining}%`}
+                  </span>
+                )}
+                {!workdesk && !sharedWindow && window ? (
                   <span className={styles["quota-chip-window"]}>{windowName(window, true)}</span>
                 ) : null}
               </TooltipTrigger>
@@ -400,6 +737,18 @@ export function QuotaTopbarView({
           );
         })}
       </div>
+      {!workdesk && bots && bots.overnight > 0 ? (
+        <button
+          type="button"
+          className={styles["quota-bots-chip"]}
+          data-quota-bots=""
+          aria-label={`夜间 Bot 用量 ${formatUsd(bots.overnight)}`}
+          onClick={(event) => show(null, event.currentTarget)}
+        >
+          <Clock3Icon aria-hidden />
+          夜间 {formatUsd(bots.overnight)}
+        </button>
+      ) : null}
       <Popover
         open={open}
         onOpenChange={(next, eventDetails) => {
@@ -446,367 +795,413 @@ export function QuotaTopbarView({
           sideOffset={8}
           data-usage-portal
           data-liquid-quota-popup=""
+          className={compact ? styles["workdesk-popup"] : undefined}
           align="end"
           width="lg"
           padding="default"
           keepMounted
           touchBackdrop
         >
-          <div className={styles["quota-panel"]}>
-            <div className={styles["quota-panel-heading"]}>
-              {view !== "overview" ? (
-                <Button
-                  variant="ghost-muted"
-                  size="icon-sm"
-                  aria-label={copy("Back to quotas")}
-                  onClick={() => {
-                    setView("overview");
-                    setFeedback("");
-                  }}
-                >
-                  <ArrowLeftIcon />
-                </Button>
-              ) : null}
-              <div className={styles["quota-heading-copy"]}>
-                <PopoverTitle>
-                  {view === "settings"
-                    ? copy("Pinned quotas")
-                    : view === "all"
-                      ? copy("All quotas")
-                      : title}
-                </PopoverTitle>
-                <p>
-                  {view === "settings"
-                    ? copy("Choose accounts, windows and order")
-                    : copy("Remaining · resets")}
-                </p>
-              </div>
-              {view === "settings" ? (
-                <span className={styles["quota-counter"]}>{pins.length} / 4</span>
-              ) : (
-                <div className={styles["quota-heading-actions"]}>
+          {compact ? (
+            <WorkdeskQuotaDetail
+              account={compact}
+              modelLabel={followsModel ? modelLabel : undefined}
+              fast={fastBadge}
+              now={now}
+              refreshing={refreshing}
+              refresh={() => onRefresh(false)}
+              showAll={() => setView("all")}
+              showUsage={() => {
+                setOpen(false);
+                onOpenChange?.(false);
+                onUsage();
+              }}
+            />
+          ) : (
+            <div className={styles["quota-panel"]}>
+              <div className={styles["quota-panel-heading"]}>
+                {view !== "overview" ? (
                   <Button
                     variant="ghost-muted"
                     size="icon-sm"
-                    disabled={refreshing}
-                    aria-label={copy("Refresh quotas")}
-                    onClick={() => onRefresh(false)}
-                  >
-                    <RefreshCwIcon />
-                  </Button>
-                  <button
-                    type="button"
-                    className={styles["quota-done-btn"]}
+                    aria-label={copy("Back to quotas")}
                     onClick={() => {
-                      applyTransformOrigin();
-                      setOpen(false);
-                      onOpenChange?.(false);
+                      setView("overview");
+                      setFeedback("");
                     }}
                   >
-                    {copy("Finish setup")}
-                  </button>
+                    <ArrowLeftIcon />
+                  </Button>
+                ) : null}
+                <div className={styles["quota-heading-copy"]}>
+                  <PopoverTitle>
+                    {view === "settings"
+                      ? copy("Pinned quotas")
+                      : view === "all"
+                        ? copy("All quotas")
+                        : title}
+                  </PopoverTitle>
+                  <p>
+                    {view === "settings"
+                      ? copy("Choose accounts, windows and order")
+                      : copy("Remaining · resets")}
+                  </p>
                 </div>
-              )}
-            </div>
-            {view === "settings" ? (
-              <>
-                <div className={styles["quota-list"]}>
-                  {[...selected, ...accounts.filter((a) => !pins.includes(a.id))].map((account) => {
-                    const checked = pins.includes(account.id),
-                      index = pins.indexOf(account.id),
-                      window = quotaWindow(account, preferences);
-                    return (
-                      <div className={styles["quota-pick"]} key={account.id}>
-                        <Checkbox
-                          id={`quota-pin-${account.id}`}
-                          checked={checked}
-                          onCheckedChange={(value) => choose(account.id, value)}
-                        />
-                        <div className={styles["quota-pick-content"]}>
-                          <label htmlFor={`quota-pin-${account.id}`}>
-                            <span className="sr-only">{copy("Pin ")}</span>
-                            <QuotaIcon account={account} remaining={null} />
-                            <span>
+                {view === "settings" ? (
+                  <span className={styles["quota-counter"]}>{pins.length} / 4</span>
+                ) : (
+                  <div className={styles["quota-heading-actions"]}>
+                    <Button
+                      variant="ghost-muted"
+                      size="icon-sm"
+                      disabled={refreshing}
+                      aria-label={copy("Refresh quotas")}
+                      onClick={() => onRefresh(false)}
+                    >
+                      <RefreshCwIcon />
+                    </Button>
+                    <button
+                      type="button"
+                      className={styles["quota-done-btn"]}
+                      onClick={() => {
+                        applyTransformOrigin();
+                        setOpen(false);
+                        onOpenChange?.(false);
+                      }}
+                    >
+                      {copy("Finish setup")}
+                    </button>
+                  </div>
+                )}
+              </div>
+              {view === "settings" ? (
+                <>
+                  <div className={styles["quota-list"]}>
+                    {[
+                      ...pins.flatMap((id) => accounts.find((a) => a.id === id) ?? []),
+                      ...accounts.filter((a) => !pins.includes(a.id)),
+                    ].map((account) => {
+                      const checked = pins.includes(account.id),
+                        index = pins.indexOf(account.id),
+                        window = quotaWindow(account, preferences);
+                      return (
+                        <div className={styles["quota-pick"]} key={account.id}>
+                          <Checkbox
+                            id={`quota-pin-${account.id}`}
+                            checked={checked}
+                            onCheckedChange={(value) => choose(account.id, value)}
+                          />
+                          <div className={styles["quota-pick-content"]}>
+                            <label htmlFor={`quota-pin-${account.id}`}>
+                              <span className="sr-only">{copy("Pin ")}</span>
+                              <QuotaIcon account={account} remaining={null} />
+                              <span>
+                                <NameTip account={account} />
+                                <small>
+                                  {copy("Account ")}
+                                  {quotaPlanLabel(account.alias)}
+                                </small>
+                              </span>
+                            </label>
+                            {checked && account.limits?.windows.length ? (
+                              <UsageSegments
+                                aria-label={
+                                  copy("Quota window ") + account.title + " · " + account.alias
+                                }
+                                value={window ? [`${window.kind}:${window.id}`] : []}
+                                onValueChange={(values) => {
+                                  if (values[0])
+                                    update({
+                                      windows: { ...preferences.windows, [account.id]: values[0] },
+                                    });
+                                }}
+                              >
+                                {account.limits.windows.map((w) => (
+                                  <Toggle
+                                    key={`${w.kind}:${w.id}`}
+                                    value={`${w.kind}:${w.id}`}
+                                    aria-pressed={window === w}
+                                  >
+                                    {windowName(w)} · {Math.round(100 - w.usedPercent)}%
+                                  </Toggle>
+                                ))}
+                              </UsageSegments>
+                            ) : null}
+                          </div>
+                          {checked ? (
+                            <div className={styles["quota-order"]}>
+                              <Button
+                                variant="ghost-muted"
+                                size="icon-xs"
+                                disabled={index === 0}
+                                aria-label={
+                                  copy("Move up ") + account.title + " · " + account.alias
+                                }
+                                onClick={() => move(account.id, -1)}
+                              >
+                                <ArrowUpIcon />
+                              </Button>
+                              <Button
+                                variant="ghost-muted"
+                                size="icon-xs"
+                                disabled={index === pins.length - 1}
+                                aria-label={
+                                  copy("Move down ") + account.title + " · " + account.alias
+                                }
+                                onClick={() => move(account.id, 1)}
+                              >
+                                <ArrowDownIcon />
+                              </Button>
+                            </div>
+                          ) : null}
+                        </div>
+                      );
+                    })}
+                    {pins
+                      .filter((id) => !accounts.some((a) => a.id === id))
+                      .map((id) => (
+                        <div className={styles["quota-missing"]} key={id}>
+                          <span>{copy("Pinned account unavailable")}</span>
+                          <Button variant="ghost-muted" size="xs" onClick={() => choose(id, false)}>
+                            {copy("Unpin.")}
+                          </Button>
+                        </div>
+                      ))}
+                    {!accounts.length ? (
+                      <p className={styles["quota-empty"]}>
+                        {copy("Connect an environment to choose accounts.")}
+                      </p>
+                    ) : null}
+                  </div>
+                  <div className={styles["quota-name-setting"]}>
+                    <label htmlFor="quota-show-names">{copy("Show provider names")}</label>
+                    <Switch
+                      id="quota-show-names"
+                      size="sm"
+                      checked={preferences.showNames}
+                      onCheckedChange={(value) => update({ showNames: value })}
+                    />
+                  </div>
+                  <div className={styles["quota-name-setting"]}>
+                    <label htmlFor="quota-sort-remaining">{copy("Sort by remaining quota")}</label>
+                    <Switch
+                      id="quota-sort-remaining"
+                      size="sm"
+                      checked={preferences.sortByRemaining !== false}
+                      onCheckedChange={(value) => update({ sortByRemaining: value })}
+                    />
+                  </div>
+                  <div className={styles["quota-name-setting"]}>
+                    <label htmlFor="quota-follow-session">
+                      {copy("Follow the open thread's account")}
+                    </label>
+                    <Switch
+                      id="quota-follow-session"
+                      size="sm"
+                      checked={preferences.followSession !== false}
+                      onCheckedChange={(value) => update({ followSession: value })}
+                    />
+                  </div>
+                  <div className={styles["quota-panel-footer"]}>
+                    <span>{copy("Saved on this device")}</span>
+                    <Button size="sm" onClick={() => setView("overview")}>
+                      {copy("Finish setup")}
+                    </Button>
+                  </div>
+                </>
+              ) : (
+                <>
+                  <div className={styles["quota-list"]}>
+                    {displayAccounts.map((account) => {
+                      const window = quotaWindow(account, preferences),
+                        status = quotaState(account, window, now);
+                      const windows =
+                        account.limits?.unavailable?.reason === "unsupported"
+                          ? []
+                          : account.limits?.windows.length
+                            ? account.limits.windows
+                            : window
+                              ? [window]
+                              : [];
+                      const showRows = status.state !== "unknown" && windows.length > 0;
+                      const note = !account.connected
+                        ? copy("Offline · showing cached data")
+                        : account.failed
+                          ? copy("Probe failed; showing cached data")
+                          : "";
+                      return (
+                        <div
+                          className={styles["quota-account"]}
+                          data-focused={expanded === account.id || undefined}
+                          key={account.id}
+                          role="group"
+                          aria-label={copy("{provider} · {plan} quota", {
+                            provider: fullName(account),
+                            plan: quotaPlanLabel(account.alias),
+                          })}
+                        >
+                          <div className={styles["quota-account-row"]}>
+                            <QuotaIcon
+                              account={account}
+                              remaining={status.remaining}
+                              dim={status.state !== "current"}
+                            />
+                            <span className={styles["quota-identity"]}>
                               <NameTip account={account} />
                               <small>
-                                {copy("Account ")}
+                                <span className={styles["quota-account-prefix"]}>
+                                  {copy("Account ")}
+                                </span>
                                 {quotaPlanLabel(account.alias)}
                               </small>
                             </span>
-                          </label>
-                          {checked && account.limits?.windows.length ? (
-                            <UsageSegments
-                              aria-label={
-                                copy("Quota window ") + account.title + " · " + account.alias
+                            <span
+                              className={styles["quota-numbers"]}
+                              data-low={
+                                (status.state === "current" && (status.remaining ?? 100) <= 20) ||
+                                undefined
                               }
-                              value={window ? [`${window.kind}:${window.id}`] : []}
-                              onValueChange={(values) => {
-                                if (values[0])
-                                  update({
-                                    windows: { ...preferences.windows, [account.id]: values[0] },
-                                  });
-                              }}
                             >
-                              {account.limits.windows.map((w) => (
-                                <Toggle
-                                  key={`${w.kind}:${w.id}`}
-                                  value={`${w.kind}:${w.id}`}
-                                  aria-pressed={window === w}
-                                >
-                                  {windowName(w)} · {Math.round(100 - w.usedPercent)}%
-                                </Toggle>
+                              <strong>
+                                {status.remaining === null
+                                  ? stateLabel(status.state)
+                                  : `${status.remaining}%`}
+                              </strong>
+                              {status.state === "stale" || status.state === "reset" || !showRows ? (
+                                <small>
+                                  {status.state === "stale"
+                                    ? copy("Cached.")
+                                    : status.state === "reset"
+                                      ? stateLabel(status.state)
+                                      : account.limits?.unavailable?.reason === "unsupported"
+                                        ? account.driver === "codex" && account.limits.externalUsage
+                                          ? copy(
+                                              "This ChatGPT connection does not expose quota readings.",
+                                            )
+                                          : copy("No quota interface for this channel")
+                                        : copy("No verified quota available")}
+                                </small>
+                              ) : null}
+                            </span>
+                          </div>
+                          {showRows ? (
+                            <div className={styles["quota-detail"]}>
+                              {groupedWindows(windows).map(({ group, rows }) => (
+                                <div className={styles["quota-group"]} key={group || "main"}>
+                                  {group ? (
+                                    <p className={styles["quota-group-name"]}>{group}</p>
+                                  ) : null}
+                                  {rows.map(({ window: w, name }) => {
+                                    const left = Math.max(
+                                      0,
+                                      Math.min(100, Math.round(100 - w.usedPercent)),
+                                    );
+                                    const reset = resetLabel(w, now, true);
+                                    return (
+                                      <div
+                                        className={styles["quota-window"]}
+                                        key={`${w.kind}:${w.id}`}
+                                        data-quota-window
+                                      >
+                                        <span>{name}</span>
+                                        <span className={styles["quota-track"]}>
+                                          <i
+                                            data-low={left <= 20 || undefined}
+                                            style={{ scale: `${left / 100} 1` }}
+                                          />
+                                        </span>
+                                        <b>{left}%</b>
+                                        <small className={styles["quota-window-reset"]}>
+                                          {reset ||
+                                            (Date.parse(w.resetsAt ?? "") <= now
+                                              ? stateLabel("reset")
+                                              : copy("Not started"))}
+                                        </small>
+                                      </div>
+                                    );
+                                  })}
+                                </div>
                               ))}
-                            </UsageSegments>
+                              {note ? <p>{note}</p> : null}
+                            </div>
                           ) : null}
                         </div>
-                        {checked ? (
-                          <div className={styles["quota-order"]}>
-                            <Button
-                              variant="ghost-muted"
-                              size="icon-xs"
-                              disabled={index === 0}
-                              aria-label={copy("Move up ") + account.title + " · " + account.alias}
-                              onClick={() => move(account.id, -1)}
-                            >
-                              <ArrowUpIcon />
-                            </Button>
-                            <Button
-                              variant="ghost-muted"
-                              size="icon-xs"
-                              disabled={index === pins.length - 1}
-                              aria-label={
-                                copy("Move down ") + account.title + " · " + account.alias
-                              }
-                              onClick={() => move(account.id, 1)}
-                            >
-                              <ArrowDownIcon />
-                            </Button>
-                          </div>
-                        ) : null}
-                      </div>
-                    );
-                  })}
-                  {pins
-                    .filter((id) => !accounts.some((a) => a.id === id))
-                    .map((id) => (
-                      <div className={styles["quota-missing"]} key={id}>
-                        <span>{copy("Pinned account unavailable")}</span>
-                        <Button variant="ghost-muted" size="xs" onClick={() => choose(id, false)}>
-                          {copy("Unpin.")}
-                        </Button>
-                      </div>
-                    ))}
-                  {!accounts.length ? (
-                    <p className={styles["quota-empty"]}>
-                      {copy("Connect an environment to choose accounts.")}
+                      );
+                    })}
+                    {!displayAccounts.length ? (
+                      <p className={styles["quota-empty"]}>
+                        {accounts.length
+                          ? copy("Choose pinned accounts in settings.")
+                          : copy("No quota sources yet. Connect or refresh to check.")}
+                      </p>
+                    ) : null}
+                  </div>
+                  {bots && (workdesk || view === "overview") ? (
+                    <QuotaBotsSection bots={bots} />
+                  ) : null}
+                  {rules && (workdesk || view === "overview") ? (
+                    <QuotaRulesSection rules={rules} />
+                  ) : null}
+                  {latestStamp(displayAccounts) ? (
+                    <p className={styles["quota-stamp"]}>
+                      {copy("Updated ")}
+                      {latestStamp(displayAccounts)}
                     </p>
                   ) : null}
-                </div>
-                <div className={styles["quota-name-setting"]}>
-                  <label htmlFor="quota-show-names">{copy("Show provider names")}</label>
-                  <Switch
-                    id="quota-show-names"
-                    size="sm"
-                    checked={preferences.showNames}
-                    onCheckedChange={(value) => update({ showNames: value })}
-                  />
-                </div>
-                <div className={styles["quota-name-setting"]}>
-                  <label htmlFor="quota-sort-remaining">{copy("Sort by remaining quota")}</label>
-                  <Switch
-                    id="quota-sort-remaining"
-                    size="sm"
-                    checked={preferences.sortByRemaining !== false}
-                    onCheckedChange={(value) => update({ sortByRemaining: value })}
-                  />
-                </div>
-                <div className={styles["quota-name-setting"]}>
-                  <label htmlFor="quota-follow-session">
-                    {copy("Follow the open thread's account")}
-                  </label>
-                  <Switch
-                    id="quota-follow-session"
-                    size="sm"
-                    checked={preferences.followSession !== false}
-                    onCheckedChange={(value) => update({ followSession: value })}
-                  />
-                </div>
-                <div className={styles["quota-panel-footer"]}>
-                  <span>{copy("Saved on this device")}</span>
-                  <Button size="sm" onClick={() => setView("overview")}>
-                    {copy("Finish setup")}
-                  </Button>
-                </div>
-              </>
-            ) : (
-              <>
-                <div className={styles["quota-list"]}>
-                  {displayAccounts.map((account) => {
-                    const window = quotaWindow(account, preferences),
-                      status = quotaState(account, window, now);
-                    const windows =
-                      account.limits?.unavailable?.reason === "unsupported"
-                        ? []
-                        : account.limits?.windows.length
-                          ? account.limits.windows
-                          : window
-                            ? [window]
-                            : [];
-                    const showRows = status.state !== "unknown" && windows.length > 0;
-                    const note = !account.connected
-                      ? copy("Offline · showing cached data")
-                      : account.failed
-                        ? copy("Probe failed; showing cached data")
-                        : "";
-                    return (
-                      <div
-                        className={styles["quota-account"]}
-                        data-focused={expanded === account.id || undefined}
-                        key={account.id}
-                        role="group"
-                        aria-label={copy("{provider} · {plan} quota", {
-                          provider: fullName(account),
-                          plan: quotaPlanLabel(account.alias),
-                        })}
-                      >
-                        <div className={styles["quota-account-row"]}>
-                          <QuotaIcon
-                            account={account}
-                            remaining={status.remaining}
-                            dim={status.state !== "current"}
-                          />
-                          <span className={styles["quota-identity"]}>
-                            <NameTip account={account} />
-                            <small>
-                              <span className={styles["quota-account-prefix"]}>
-                                {copy("Account ")}
-                              </span>
-                              {quotaPlanLabel(account.alias)}
-                            </small>
-                          </span>
-                          <span
-                            className={styles["quota-numbers"]}
-                            data-low={
-                              (status.state === "current" && (status.remaining ?? 100) <= 20) ||
-                              undefined
-                            }
-                          >
-                            <strong>
-                              {status.remaining === null
-                                ? stateLabel(status.state)
-                                : `${status.remaining}%`}
-                            </strong>
-                            {status.state === "stale" || status.state === "reset" || !showRows ? (
-                              <small>
-                                {status.state === "stale"
-                                  ? copy("Cached.")
-                                  : status.state === "reset"
-                                    ? stateLabel(status.state)
-                                    : account.limits?.unavailable?.reason === "unsupported"
-                                      ? copy("No quota interface for this channel")
-                                      : copy("No verified quota available")}
-                              </small>
-                            ) : null}
-                          </span>
-                        </div>
-                        {showRows ? (
-                          <div className={styles["quota-detail"]}>
-                            {groupedWindows(windows).map(({ group, rows }) => (
-                              <div className={styles["quota-group"]} key={group || "main"}>
-                                {group ? (
-                                  <p className={styles["quota-group-name"]}>{group}</p>
-                                ) : null}
-                                {rows.map(({ window: w, name }) => {
-                                  const left = Math.max(
-                                    0,
-                                    Math.min(100, Math.round(100 - w.usedPercent)),
-                                  );
-                                  const reset = resetLabel(w, now, true);
-                                  return (
-                                    <div
-                                      className={styles["quota-window"]}
-                                      key={`${w.kind}:${w.id}`}
-                                      data-quota-window
-                                    >
-                                      <span>{name}</span>
-                                      <span className={styles["quota-track"]}>
-                                        <i
-                                          data-low={left <= 20 || undefined}
-                                          style={{ width: `${left}%` }}
-                                        />
-                                      </span>
-                                      <b>{left}%</b>
-                                      <small className={styles["quota-window-reset"]}>
-                                        {reset ||
-                                          (Date.parse(w.resetsAt ?? "") <= now
-                                            ? stateLabel("reset")
-                                            : copy("Not started"))}
-                                      </small>
-                                    </div>
-                                  );
-                                })}
-                              </div>
-                            ))}
-                            {note ? <p>{note}</p> : null}
-                          </div>
-                        ) : null}
-                      </div>
-                    );
-                  })}
-                  {!displayAccounts.length ? (
-                    <p className={styles["quota-empty"]}>
-                      {accounts.length
-                        ? copy("Choose pinned accounts in settings.")
-                        : copy("No quota sources yet. Connect or refresh to check.")}
-                    </p>
-                  ) : null}
-                </div>
-                {latestStamp(displayAccounts) ? (
-                  <p className={styles["quota-stamp"]}>
-                    {copy("Updated ")}
-                    {latestStamp(displayAccounts)}
-                  </p>
-                ) : null}
-                <div className={styles["quota-panel-footer"]}>
-                  <Button variant="ghost-muted" size="xs" onClick={() => setView("settings")}>
-                    <SlidersHorizontalIcon />
-                    {copy("Customize")}
-                  </Button>
-                  <Button
-                    variant="ghost-muted"
-                    size="xs"
-                    onClick={() => setView(view === "all" ? "overview" : "all")}
-                  >
-                    {view === "all"
-                      ? copy("Pinned.")
-                      : copy("All {count} sources", { count: accounts.length })}
-                  </Button>
+                  <div className={styles["quota-panel-footer"]}>
+                    <Button variant="ghost-muted" size="xs" onClick={() => setView("settings")}>
+                      <SlidersHorizontalIcon />
+                      {copy("Customize")}
+                    </Button>
+                    <Button
+                      variant="ghost-muted"
+                      size="xs"
+                      onClick={() => setView(view === "all" ? "overview" : "all")}
+                    >
+                      {view === "all"
+                        ? copy("Pinned.")
+                        : copy("All {count} sources", { count: accounts.length })}
+                    </Button>
 
-                  <Button
-                    variant="ghost-muted"
-                    size="xs"
-                    onClick={() => {
-                      setOpen(false);
-                      onUsage();
-                    }}
-                  >
-                    {copy("Full usage and costs")}
-                  </Button>
-                </div>
-              </>
-            )}
-            {feedback ? (
-              <p className={styles["quota-feedback"]} role="status">
-                {feedback}
-              </p>
-            ) : null}
-          </div>
+                    <Button
+                      variant="ghost-muted"
+                      size="xs"
+                      onClick={() => {
+                        setOpen(false);
+                        onOpenChange?.(false);
+                        onUsage();
+                      }}
+                    >
+                      {copy("Full usage and costs")}
+                    </Button>
+                  </div>
+                </>
+              )}
+              {feedback ? (
+                <p className={styles["quota-feedback"]} role="status">
+                  {feedback}
+                </p>
+              ) : null}
+            </div>
+          )}
         </PopoverPopup>
       </Popover>
     </div>
   );
 }
-export function QuotaTopbar() {
+export function QuotaTopbar({
+  variant = "header",
+  instanceId,
+  environmentId,
+  modelLabel,
+  fast,
+}: {
+  readonly variant?: "header" | "workdesk";
+  readonly instanceId?: ProviderInstanceId | null | undefined;
+  readonly environmentId?: string | null | undefined;
+  readonly modelLabel?: string | undefined;
+  readonly fast?: boolean | undefined;
+} = {}) {
   useLocale();
   const [selectAccounts, setSelectAccounts] = useState(() => createQuotaAccountsSelector());
   const accounts = useAtomValue(
@@ -818,7 +1213,7 @@ export function QuotaTopbar() {
     DEFAULT_QUOTA_PREFERENCES,
     QuotaPreferencesSchema,
   );
-  const preferences = migrateQuotaPreferences(storedPreferences, accounts);
+  const preferences = reconcileQuotaPreferences(storedPreferences, accounts);
   const needsLookup =
     accounts.length > 0 &&
     (Boolean(storedPreferences.pins?.length) || Object.keys(storedPreferences.windows).length > 0);
@@ -844,27 +1239,53 @@ export function QuotaTopbar() {
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Persist proven ID changes, re-reading current edits before the write.
   useEffect(() => {
     if (preferences !== storedPreferences)
-      setPreferences((latest) => migrateQuotaPreferences(latest, accounts));
+      setPreferences((latest) => reconcileQuotaPreferences(latest, accounts));
   }, [accounts, preferences, storedPreferences, setPreferences]);
   const [now, setNow] = useState(() => Date.now());
   const connectedEnvironments = useConnectedEnvironmentIds();
   const [panelOpen, setPanelOpen] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
+  const org = useOrgSnapshot();
+  const pauseLowPriority = useOrgPrefs((state) => state.pauseLowPriorityDuties);
+  const setPauseLowPriority = useOrgPrefs((state) => state.setPauseLowPriorityDuties);
+  const botUsage: QuotaBotUsage | null = org.live ? orgUsageSummary(org.snapshot) : null;
+  const rules: QuotaRules = {
+    pauseLowPriority: org.live ? pauseLowPriority : null,
+    onPauseLowPriority: setPauseLowPriority,
+  };
   const [failed, setFailed] = useState(false);
   const refreshProviders = useAtomCommand(serverEnvironment.refreshProviders, {
     reportFailure: false,
   });
   const navigate = useNavigate();
   const params = useParams({ strict: false });
-  const routeThread = resolveThreadRouteRef(params);
+  const target = resolveThreadRouteTarget(params);
+  const routeThread = target?.kind === "server" ? target.threadRef : null;
   const threadShell = useQuietThreadShell(routeThread);
-  const current =
-    routeThread && threadShell
-      ? {
-          environmentId: routeThread.environmentId,
-          instanceId: resolveThreadProviderStack(threadShell).at(-1)!,
-        }
+  const key = routeThread
+    ? scopedThreadKey(routeThread)
+    : target?.kind === "draft"
+      ? target.draftId
       : null;
+  const composer = useComposerQuotaSources((sources) =>
+    variant === "workdesk" && !instanceId && key ? sources.get(key) : undefined,
+  );
+  const current = instanceId
+    ? {
+        instanceId,
+        environmentId:
+          environmentId ??
+          quotaInstanceEnvironment(accounts, instanceId) ??
+          routeThread?.environmentId ??
+          "",
+      }
+    : (composer ??
+      (routeThread && threadShell
+        ? {
+            environmentId: routeThread.environmentId,
+            instanceId: resolveThreadProviderStack(threadShell).at(-1)!,
+          }
+        : null));
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Maintain the visibility listener and minute timer that advance quota age labels.
   useEffect(() => {
     if (!panelOpen) return;
@@ -957,9 +1378,14 @@ export function QuotaTopbar() {
     );
     return () => window.clearTimeout(timer);
   }, [autoRefresh, nextReset]);
-  // Until some login reports a quota (fresh install, nothing signed in, or no readable limits),
-  // an empty "Remaining quota" pill is only clutter.
-  if (!accounts.some((account) => (account.limits?.windows.length ?? 0) > 0)) return null;
+  if (
+    !accounts.some(
+      (account) =>
+        (account.limits?.windows.length ?? 0) > 0 ||
+        (account.driver === "codex" && account.limits?.externalUsage),
+    )
+  )
+    return null;
   return (
     <div className={styles["quota-topbar-host"]}>
       <QuotaTopbarView
@@ -969,12 +1395,17 @@ export function QuotaTopbar() {
         }}
         accounts={accounts}
         current={current}
+        modelLabel={modelLabel ?? composer?.modelLabel}
+        fast={fast ?? composer?.fast}
+        bots={botUsage}
+        rules={rules}
         now={now}
         preferences={preferences}
         onPreferences={setPreferences}
         onRefresh={(automatic) => void refresh(automatic)}
         refreshing={refreshing}
         onUsage={() => void navigate({ to: "/usage" })}
+        variant={variant}
       />
       {failed ? (
         <span className="sr-only" role="status">

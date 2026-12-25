@@ -1,3 +1,5 @@
+import { chiefTurn } from "./chiefRouting.ts";
+import { enabled as chiefFlags } from "./AssistantCheckpoint.ts";
 import {
   CommandId,
   IDLE_COMPACTION_TEXT,
@@ -100,6 +102,20 @@ export const make = Effect.gen(function* () {
           continue;
         }
         const nowMs = DateTime.toEpochMillis(yield* DateTime.now);
+        if (
+          (yield* chiefFlags(current.chiefAutoRotate)).rotate &&
+          latestRun &&
+          chiefTurn(
+            {
+              ...records,
+              messages: (yield* projections.getThreadRecords(threadId, ["messages"], {
+                messageRoles: ["user"],
+              })).messages,
+            },
+            latestRun,
+          )
+        )
+          return;
         const window = idleCompactionWindow(records, nowMs);
         if (window?.runId !== runId) return;
         if (nowMs < window.startMs) {

@@ -32,7 +32,7 @@ import {
   Plug2Icon,
   UserCheckIcon,
   UsersIcon,
-} from "lucide-react";
+} from "~/components/stardust-icons";
 import { msg, T, useGT, useMessages, Var } from "gt-react";
 import { Fragment, useEffect, useEffectEvent, useState, type ReactNode } from "react";
 

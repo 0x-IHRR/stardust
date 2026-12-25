@@ -15,6 +15,7 @@ import * as McpProviderSession from "@t3tools/provider-core/server/mcpSession";
 import { routineSpan } from "@t3tools/shared/observability";
 
 export interface McpCredentialRequest {
+  readonly deliveryScope?: McpProviderSession.DeliveryScope;
   readonly threadId: ThreadId;
   readonly providerInstanceId: ProviderInstanceId;
   /** False omits the preview capability wherever the token is honored. Defaults to full access. */
@@ -129,6 +130,7 @@ const makeWithOptions = Effect.fn("McpSessionRegistry.make")(function* (
       const scope: McpInvocationContext.McpThreadInvocationScope = {
         environmentId,
         requestNamespace: providerSessionId,
+        ...(request.deliveryScope ? { deliveryScope: request.deliveryScope } : {}),
         thread: {
           threadId: ThreadId.make(request.threadId),
           providerSessionId,
@@ -158,6 +160,7 @@ const makeWithOptions = Effect.fn("McpSessionRegistry.make")(function* (
           providerInstanceId: scope.thread.providerInstanceId,
           endpoint,
           authorizationHeader: `Bearer ${rawToken}`,
+          ...(request.deliveryScope ? { deliveryScope: request.deliveryScope } : {}),
           browserToolsAvailable: scope.capabilities.has("preview"),
           capabilities: scope.capabilities,
         },

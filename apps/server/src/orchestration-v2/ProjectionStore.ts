@@ -74,6 +74,8 @@ import {
   OrchestrationV2RuntimeRequestJson as OrchestrationV2RuntimeRequestJsonSchema,
   OrchestrationV2SubagentJson as OrchestrationV2SubagentJsonSchema,
   OrchestrationV2TurnItemJson as OrchestrationV2TurnItemJsonSchema,
+  OrchestrationV2UnseenScheduledResults,
+  ScheduledTaskId,
   orchestrationV2RunWorkStartedAt,
   RunId,
   MessageId,
@@ -195,7 +197,7 @@ export type ProjectionRecoveryKind =
   | "delegated-completions"
   | "unread-steers";
 
-export type ProjectionLimitRecoveryCandidate = Pick<
+export type ProjectionLimitRecoveryCandidate = { readonly scheduledRecovery?: boolean } & Pick<
   OrchestrationV2ThreadShell,
   | "id"
   | "status"
@@ -1301,6 +1303,8 @@ type ShellThreadRow = {
   readonly pending_link_request_payload_json: string | null;
   readonly latest_user_message_at: string | null;
   readonly latest_user_authored_message_at: string | null;
+  readonly scheduled_task_id: string | null;
+  readonly unseen_scheduled_results: string | null;
   readonly has_actionable_proposed_plan: number;
 };
 
@@ -1880,6 +1884,10 @@ const linkCardStillAsks = (
   latestUserAuthoredMessageAt === null ||
   !DateTime.isGreaterThan(latestUserAuthoredMessageAt, item.startedAt ?? item.updatedAt);
 
+const decodeUnseenScheduledResults = Schema.decodeUnknownEffect(
+  Schema.fromJsonString(OrchestrationV2UnseenScheduledResults),
+);
+
 export function threadShellFromProjection(
   projection: OrchestrationV2ThreadProjection,
 ): OrchestrationV2ThreadShell {
@@ -1947,6 +1955,24 @@ export function threadShellFromProjection(
     }
   }
   const latestUserMessage = userMessages[0] ?? null;
+  const initialScheduledTaskId = userMessages.toSorted(
+    (left, right) =>
+      DateTime.toEpochMillis(left.createdAt) - DateTime.toEpochMillis(right.createdAt) ||
+      left.id.localeCompare(right.id),
+  )[0]?.scheduledTaskId;
+  const scheduledMessageIds = new Set(
+    userMessages.flatMap((message) => (message.scheduledTaskId === undefined ? [] : [message.id])),
+  );
+  const visitedAt = projection.thread.lastVisitedAt;
+  const unseenScheduledResults = runs.flatMap((run) =>
+    run.status === "completed" &&
+    run.completedAt !== null &&
+    (visitedAt == null || DateTime.isGreaterThan(run.completedAt, visitedAt)) &&
+    scheduledMessageIds.has(run.userMessageId)
+      ? [DateTime.formatIso(run.completedAt)]
+      : [],
+  );
+  const latestScheduledCompletion = unseenScheduledResults.toSorted().at(-1);
   const pendingBackgroundTasks = derivePendingBackgroundWork({
     latestRun,
     providerThreads: projection.providerThreads,
@@ -1956,6 +1982,15 @@ export function threadShellFromProjection(
     pullRequests: projection.thread.pullRequests,
   });
   return {
+    ...(initialScheduledTaskId === undefined ? {} : { scheduledTaskId: initialScheduledTaskId }),
+    ...(latestScheduledCompletion === undefined
+      ? {}
+      : {
+          unseenScheduledResults: {
+            count: unseenScheduledResults.length,
+            latestCompletedAt: latestScheduledCompletion,
+          },
+        }),
     createdBy: projection.thread.createdBy,
     creationSource: projection.thread.creationSource,
     id: projection.thread.id,
@@ -2137,6 +2172,8 @@ function isActivityRunForShell(
 }
 
 type ShellThreadState = {
+  readonly scheduledTaskId: OrchestrationV2ThreadShell["scheduledTaskId"];
+  readonly unseenScheduledResults: OrchestrationV2ThreadShell["unseenScheduledResults"];
   readonly thread: OrchestrationV2ThreadProjection["thread"];
   readonly latestRunId: RunId | null;
   readonly latestRunStatus: OrchestrationV2ShellThreadStatus;
@@ -2280,6 +2317,12 @@ function shellFromState(input: {
   readonly visibleItemCount: number;
 }): OrchestrationV2ThreadShell {
   return {
+    ...(input.state.scheduledTaskId === undefined
+      ? {}
+      : { scheduledTaskId: input.state.scheduledTaskId }),
+    ...(input.state.unseenScheduledResults === undefined
+      ? {}
+      : { unseenScheduledResults: input.state.unseenScheduledResults }),
     createdBy: input.state.thread.createdBy,
     creationSource: input.state.thread.creationSource,
     id: input.state.thread.id,
@@ -5035,10 +5078,12 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, SqlClient.SqlClient> =
           readonly run_id: string;
           readonly completed_at: string | null;
           readonly failure_payload_json: string;
+          readonly scheduled_id: string | null;
           readonly last_error: string | null;
         }>`
           SELECT t.payload_json, r.run_id, r.completed_at,
             item.payload_json AS failure_payload_json,
+            json_extract(source.payload_json, '$.scheduledTaskId') AS scheduled_id,
             (
               SELECT json_extract(session.payload_json, '$.lastError')
               -- Keep bindings outermost: one provider instance can hold every session.
@@ -5064,6 +5109,8 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, SqlClient.SqlClient> =
               latest.ordinal DESC, latest.run_id DESC
             LIMIT 1
           ) AND r.status = 'failed'
+          LEFT JOIN orchestration_v2_projection_messages source
+            ON source.message_id=json_extract(r.payload_json,'$.userMessageId') AND source.thread_id=t.thread_id
           INNER JOIN orchestration_v2_projection_turn_items item ON item.turn_item_id = (
             SELECT error.turn_item_id FROM orchestration_v2_projection_turn_items error
             WHERE error.thread_id = t.thread_id AND error.run_id = r.run_id
@@ -5085,6 +5132,19 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, SqlClient.SqlClient> =
                   ELSE 0 END
             )
             AND t.archived_at IS NULL
+            -- Never chain a recovery. Scheduled runs must have a positive, pristine
+            -- dispatch record, no tool activity, and a still-enabled source.
+            AND json_extract(r.payload_json,'$.usageLimitContinuationOfRunId') IS NULL
+            AND (json_extract(source.payload_json,'$.scheduledTaskId') IS NULL OR (
+              EXISTS (SELECT 1 FROM scheduled_tasks st
+                WHERE st.task_id=json_extract(source.payload_json,'$.scheduledTaskId')
+                  AND st.enabled=1 AND st.created_at <= r.completed_at)
+              AND EXISTS (SELECT 1 FROM orchestration_v2_projection_turn_items input
+                WHERE input.thread_id=t.thread_id AND input.run_id=r.run_id AND input.type='user_message')
+              AND NOT EXISTS (SELECT 1 FROM orchestration_v2_projection_turn_items activity
+                WHERE activity.thread_id=t.thread_id AND activity.run_id=r.run_id
+                  AND activity.type NOT IN ('user_message','error'))
+            ))
             AND json_extract(t.payload_json, '$.settledOverride') IS NOT 'settled'
             AND json_valid(item.payload_json)
             AND json_extract(item.payload_json, '$.failure.class') = 'usage_limit'
@@ -5108,6 +5168,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, SqlClient.SqlClient> =
                 )
                 AND (
                   ${booleanInt(options.autoResume)}
+                  OR json_extract(source.payload_json,'$.scheduledTaskId') IS NOT NULL
                   OR (${booleanInt(options.snooze)} AND julianday(json_extract(item.payload_json, '$.failure.resetAt')) > julianday(${DateTime.formatIso(options.now)}))
                 )
                 -- A subagent of a settled, archived or deleted parent is abandoned work.
@@ -5140,6 +5201,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, SqlClient.SqlClient> =
           if (summary.lastErrorClass !== "usage_limit") continue;
           candidates.push({
             id: thread.id,
+            ...(row.scheduled_id ? { scheduledRecovery: true } : {}),
             status: "failed",
             lastErrorClass: summary.lastErrorClass,
             usageLimitResetAt: summary.usageLimitResetAt,
@@ -8677,6 +8739,38 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, SqlClient.SqlClient> =
                 ORDER BY message.updated_at DESC, message.message_id DESC
                 LIMIT 1
               ) AS latest_user_authored_message_at,
+              (
+                SELECT json_extract(initial.payload_json, '$.scheduledTaskId')
+                FROM orchestration_v2_projection_messages initial
+                WHERE initial.message_id = (
+                  SELECT message.message_id
+                  FROM orchestration_v2_projection_messages message
+                    INDEXED BY orchestration_v2_projection_messages_thread_created_idx
+                  WHERE message.thread_id = t.thread_id AND message.role = 'user'
+                    AND NOT ${isIdleCompactionMessage("message")}
+                  ORDER BY message.created_at ASC, message.message_id ASC
+                  LIMIT 1
+                )
+                  AND initial.message_id GLOB 'scheduled-task-message:*'
+                  AND EXISTS (
+                    SELECT 1 FROM orchestration_v2_command_receipts receipt
+                    WHERE receipt.command_id = 'scheduled-task:' ||
+                      substr(initial.message_id, length('scheduled-task-message:') + 1)
+                      AND receipt.thread_id = t.thread_id AND receipt.command_type = 'thread.create'
+                      AND receipt.status = 'accepted'
+                  )
+              ) AS scheduled_task_id,
+              (
+                SELECT CASE WHEN COUNT(*) > 0 THEN
+                  json_object('count', COUNT(*), 'latestCompletedAt', MAX(run.completed_at))
+                END
+                FROM orchestration_v2_projection_runs run
+                JOIN orchestration_v2_projection_messages prompt
+                  ON prompt.message_id = json_extract(run.payload_json, '$.userMessageId')
+                WHERE run.thread_id = t.thread_id AND run.status = 'completed'
+                  AND run.completed_at > COALESCE(json_extract(t.payload_json, '$.lastVisitedAt'), '')
+                  AND json_extract(prompt.payload_json, '$.scheduledTaskId') IS NOT NULL
+              ) AS unseen_scheduled_results,
               EXISTS (
                 SELECT 1
                 FROM orchestration_v2_projection_plans plan
@@ -9360,6 +9454,14 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, SqlClient.SqlClient> =
               ? null
               : DateTime.makeUnsafe(row.latest_user_message_at),
           latestUserAuthoredMessageAt,
+          scheduledTaskId:
+            row.scheduled_task_id === null
+              ? undefined
+              : ScheduledTaskId.make(row.scheduled_task_id),
+          unseenScheduledResults:
+            row.unseen_scheduled_results === null
+              ? undefined
+              : yield* decodeUnseenScheduledResults(row.unseen_scheduled_results),
           hasActionableProposedPlan: row.has_actionable_proposed_plan === 1,
           pendingBackgroundTasks,
           providerInstanceHistory: providerInstanceHistoryForShell({

@@ -1,3 +1,4 @@
+import { ThinkingFallbackLabel, shouldRotateThinkingLabel } from "./ThinkingFallbackLabel";
 import { mentionsInternalBrand } from "~/lib/mentionsInternalBrand";
 import { conversationLabel, chineseDuration } from "~/i18n/conversationLabel";
 import { useLocale } from "gt-react";
@@ -25,7 +26,7 @@ import { LegendList, type LegendListRef } from "@legendapp/list/react";
 import { workEntryDisplayIndicatesToolFailure } from "../../session-logic";
 import ChatMarkdown from "../ChatMarkdown";
 import { assetMediaActionsSource } from "./ChatMarkdownMedia";
-import { Minimize2Icon, XIcon } from "lucide-react";
+import { Minimize2Icon, XIcon } from "~/components/stardust-icons";
 import { Button } from "../ui/button";
 import { getVirtualizedScrollFadeClassName } from "../ui/scroll-area";
 import {
@@ -454,6 +455,7 @@ function CompactingLabel({ createdAt }: { createdAt: string | null }) {
 export function ThinkingTimelineRow({ row }: { row: Extract<TimelineRow, { kind: "thinking" }> }) {
   const ctx = use(TimelineRowCtx);
   const gt = useGT();
+  const locale = useLocale();
   const m = useMessages();
   const {
     isCompacting,
@@ -465,14 +467,14 @@ export function ThinkingTimelineRow({ row }: { row: Extract<TimelineRow, { kind:
   if (isPreparingWorktree || isCompacting) return <WorkLogRow label="" />;
   // A failed group keeps this disclosure while an approval waits, but nothing is thinking then.
   const live = ctx.pendingApprovals.size === 0;
-  const activity = (
+  const specificLabel =
+    (providerStartingLabel === null ? null : m(providerStartingLabel)) ??
+    row.label ??
+    liveAnswerPreview;
+  const fallback = gt("Thinking");
+  const renderActivity = (label: ReactNode) => (
     <LiveActivityRow
-      label={
-        (providerStartingLabel === null ? null : m(providerStartingLabel)) ??
-        row.label ??
-        liveAnswerPreview ??
-        gt("Thinking")
-      }
+      label={label}
       iconName="brain"
       iconNode={
         providerStarting === null ? undefined : (
@@ -486,6 +488,13 @@ export function ThinkingTimelineRow({ row }: { row: Extract<TimelineRow, { kind:
       active={live}
       shimmer={live}
     />
+  );
+  const activity = shouldRotateThinkingLabel(live, locale, specificLabel) ? (
+    <ThinkingFallbackLabel key={row.createdAt ?? row.id} label={fallback}>
+      {renderActivity}
+    </ThinkingFallbackLabel>
+  ) : (
+    renderActivity(specificLabel ?? fallback)
   );
   const { groupId } = row;
   if (groupId === undefined) return activity;

@@ -174,7 +174,7 @@ export const primaryServerKeybindingsAtom = createShortcutKeybindingsAtom({
 
 const EMPTY_ENVIRONMENT_THEMES: ReadonlyArray<EnvironmentTheme> = [];
 
-const themeServerConfigAtom = Atom.make((get): ServerConfig | null => {
+export const localServerConfigAtom = Atom.make((get): ServerConfig | null => {
   const environmentId = get(localEnvironmentIdAtom);
   return environmentId === null ? null : get(serverEnvironment.configValueAtom(environmentId));
 }).pipe(Atom.withLabel("web-theme-server-config"));
@@ -186,7 +186,7 @@ const themeServerConfigAtom = Atom.make((get): ServerConfig | null => {
  */
 export const themeServerEnvironmentThemesAtom = Atom.make(
   (get): ReadonlyArray<EnvironmentTheme> | null => {
-    const config = get(themeServerConfigAtom);
+    const config = get(localServerConfigAtom);
     if (config === null) return null;
     if (config.environmentThemes !== undefined) return config.environmentThemes;
     return config.environment.capabilities.environmentThemes === true
@@ -196,7 +196,7 @@ export const themeServerEnvironmentThemesAtom = Atom.make(
 ).pipe(Atom.withLabel("web-theme-server-environment-themes"));
 
 export const themeServerSettingsAtom = Atom.make(
-  (get): ServerSettings => get(themeServerConfigAtom)?.settings ?? DEFAULT_SERVER_SETTINGS,
+  (get): ServerSettings => get(localServerConfigAtom)?.settings ?? DEFAULT_SERVER_SETTINGS,
 ).pipe(Atom.withLabel("web-theme-server-settings"));
 
 export const providersIgnoringCheckedAtAtom = Atom.family((environmentId: EnvironmentId) =>

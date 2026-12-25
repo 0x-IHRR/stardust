@@ -30,6 +30,7 @@ import {
   type EnvironmentId,
   type ModelSelection,
   type PreviewAnnotationPayload,
+  type ProviderInstanceId,
   type ResponseContextRecord,
   type ScopedThreadRef,
   type ThreadContextRecord,
@@ -53,6 +54,10 @@ import {
   scopeThreadRef,
 } from "@t3tools/client-runtime/environment";
 import { createModelSelection } from "@t3tools/shared/model";
+import { useAutoModelRoute, useAutoRouteStore } from "./useAutoModelRoute";
+import { isChiefConsoleThread } from "../orcaSidebar/orcaBotStore";
+import { shouldAutoRouteNewConversation } from "./autoModelRouting";
+import { hasExplicitComposerModelSelection } from "../../lib/chatThreadActions";
 import { type SetStateAction, useLayoutEffect, useRef, useState } from "react";
 import { useNavigate } from "@tanstack/react-router";
 import {
@@ -209,6 +214,8 @@ type UsageLimitsPanel = ReturnType<typeof useUsageLimitsPanel>;
 type TimelineFollow = ReturnType<typeof useTimelineFollow>;
 
 interface ComposerSendInput {
+  readonly chiefConversation?: boolean;
+  readonly workspaceMissing?: boolean;
   readonly environmentId: EnvironmentId;
   readonly routeThreadKey: string;
   readonly currentRouteThreadKeyRef: { readonly current: string | null };
@@ -220,6 +227,14 @@ interface ComposerSendInput {
   readonly activeProject: EnvironmentProject | null;
   readonly activeProjectIsScratch: boolean;
   readonly activeProjectDefaultModelSelection: ModelSelection | null;
+  /** Auto model routing switches the model the way a pick in the model picker would. */
+  readonly getModelDisabledReason: (instanceId: ProviderInstanceId, model: string) => string | null;
+  readonly onProviderModelSelect: (
+    instanceId: ProviderInstanceId,
+    model: string,
+    options?: { focusComposer?: boolean; routed?: boolean },
+  ) => void;
+  readonly lockedProvider: string | null;
   readonly activeMessageCount: number;
   readonly isServerThread: boolean;
   readonly isLocalDraftThread: boolean;
@@ -311,6 +326,21 @@ interface ComposerSendInput {
  * when it fails.
  */
 export function useComposerSend(input: ComposerSendInput) {
+  const autoRoute = useAutoModelRoute({
+    environmentId: input.environmentId,
+    providerInstanceEntries: input.providerInstanceEntries,
+    getModelDisabledReason: input.getModelDisabledReason,
+  });
+  const canAutoRoute = (target: ComposerSendInput["composerDraftTarget"]) =>
+    shouldAutoRouteNewConversation({
+      isServerThread: input.isServerThread,
+      activeMessageCount: input.activeMessageCount,
+      explicitModelSelection: hasExplicitComposerModelSelection(
+        useComposerDraftStore.getState().getComposerDraft(target),
+      ),
+    });
+  const routingEnabled =
+    autoRoute.enabled && !input.isServerThread && input.activeMessageCount === 0;
   const {
     environmentId,
     routeThreadKey,
@@ -507,6 +537,9 @@ export function useComposerSend(input: ComposerSendInput) {
     if (
       !readEnvironmentScope(environmentId, AuthOrchestrationOperateScope) ||
       !activeThread ||
+      // Saving a queued edit is fine; steering or restarting with it starts a turn.
+      (input.workspaceMissing &&
+        (!queuedRunEdit.isEditing || dispatchMode === "steer" || dispatchMode === "restart")) ||
       isRevertingCheckpoint ||
       !clientSettingsHydrated ||
       threadDetailLoading ||
@@ -1100,6 +1133,7 @@ export function useComposerSend(input: ComposerSendInput) {
     // rebinds them to the persisted id.
     const buildOutgoingMessageContext = (attachmentIds: ReadonlyArray<string>) =>
       buildMessageContext({
+        chiefConversation: input.chiefConversation === true && submissionIntent === "foreground",
         terminalContexts: composerTerminalContextsSnapshot,
         reviewComments: composerReviewCommentsSnapshot,
         previewAnnotations: composerPreviewAnnotationsSnapshot,
@@ -1920,8 +1954,49 @@ export function useComposerSend(input: ComposerSendInput) {
     if (ready && draftReady) return onSendLatest(...args);
   };
   const sendWithEnvironmentRefreshLatest = useStableCallback(sendWithEnvironmentRefresh);
+  // Only a fresh, unpinned draft may choose its initial model automatically.
+  const routeModelBeforeSend = async (): Promise<boolean> => {
+    if (!canAutoRoute(composerDraftTarget) || sendInFlightRef.current || queuedRunEdit.isEditing) {
+      return true;
+    }
+    // The chief butler's console stays on Opus; the chief picks models itself when it dispatches.
+    if (input.chiefConversation || isChiefConsoleThread(routeThreadKey)) return true;
+    const context = composerRef.current?.getSendContext();
+    if (!context || context.answeringPendingUserInput) return true;
+    if (context.multipleModelSelections && context.multipleModelSelections.length > 1) return true;
+    const pending = autoRoute.decide({
+      text: context.prompt,
+      hasImages: context.images.length > 0,
+      current: context.selectedModelSelection
+        ? {
+            instanceId: context.selectedModelSelection.instanceId,
+            model: context.selectedModelSelection.model,
+          }
+        : null,
+      lockedDriver: input.lockedProvider,
+    });
+    const { result, draftReady, sameRoute } = await waitBeforeSend(pending);
+    if (!draftReady || !sameRoute) return false;
+    if (!result || !canAutoRoute(composerDraftTarget)) return true;
+    useAutoRouteStore
+      .getState()
+      .record(routeThreadKey, result.decision, result.via, result.waitedMs);
+    if (!result.decision.changed) return true;
+    input.onProviderModelSelect(result.decision.instanceId, result.decision.model, {
+      focusComposer: false,
+      routed: true,
+    });
+    await new Promise<void>((resolve) =>
+      requestAnimationFrame(() => requestAnimationFrame(() => resolve())),
+    );
+    return true;
+  };
   const onSendWithRouting = async (...args: Parameters<typeof onSend>) => {
     args[0]?.preventDefault();
+    if (routingEnabled && !args[3]) {
+      const proceed = await routeModelBeforeSend();
+      if (!proceed) return;
+    }
     const workspaceDefault =
       draftId && !sendInFlightRef.current ? readPendingWorkspaceDefault(draftId) : null;
     if (workspaceDefault === null) return sendWithEnvironmentRefresh(...args);

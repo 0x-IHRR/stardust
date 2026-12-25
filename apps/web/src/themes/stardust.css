@@ -111,14 +111,14 @@ html:root[data-theme-id="stardust"]:not([data-stardust-composer-border="b0"]) {
   --stardust-composer-line-width: 1px;
   --stardust-composer-line: rgb(0 0 0 / 6%);
   --stardust-composer-line-focused: rgb(0 0 0 / 10%);
-  --stardust-composer-shadow: 0 2px 9px rgb(0 0 0 / 5%);
-  --stardust-composer-shadow-focused: 0 3px 14px rgb(0 0 0 / 8%);
+  --stardust-composer-shadow: var(--elevation-2);
+  --stardust-composer-shadow-focused: var(--elevation-2);
 
   &.dark {
     --stardust-composer-line: rgb(255 255 255 / 8%);
     --stardust-composer-line-focused: rgb(255 255 255 / 13%);
-    --stardust-composer-shadow: 0 3px 12px rgb(0 0 0 / 20%);
-    --stardust-composer-shadow-focused: 0 4px 16px rgb(0 0 0 / 28%);
+    --stardust-composer-shadow: var(--elevation-2);
+    --stardust-composer-shadow-focused: var(--elevation-2);
   }
 
   @media (min-resolution: 2dppx) {

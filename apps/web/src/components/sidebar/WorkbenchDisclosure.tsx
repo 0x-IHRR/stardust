@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { ChevronRightIcon } from "lucide-react";
+import { ChevronRightIcon } from "~/components/stardust-icons";
 import { cn } from "../../lib/utils";
 import { usePresence } from "../../lib/workbenchMotion";
 
@@ -8,8 +8,17 @@ import { usePresence } from "../../lib/workbenchMotion";
  * folds so the collapse can play, and is inert meanwhile; reduced motion shows and hides it
  * at once (see `.workbench-disclosure` in skins.css).
  */
-export function WorkbenchDisclosure({ open, children }: { open: boolean; children: ReactNode }) {
-  const presence = usePresence(open);
+export function WorkbenchDisclosure({
+  open,
+  appear = false,
+  children,
+}: {
+  open: boolean;
+  /** Unfold on first mount too, for content that arrives because something just changed. */
+  appear?: boolean;
+  children: ReactNode;
+}) {
+  const presence = usePresence(open, undefined, appear);
   if (!presence.mounted) return null;
   return (
     <div {...disclosureProps(presence)}>

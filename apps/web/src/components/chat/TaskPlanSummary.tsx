@@ -1,5 +1,5 @@
 import { useId, useState } from "react";
-import { CheckIcon, ChevronDownIcon } from "lucide-react";
+import { CheckIcon, ChevronDownIcon } from "~/components/stardust-icons";
 
 import { useUiText } from "~/i18n/useUiText";
 import type { TaskProgressSnapshot } from "../../taskProgress";

@@ -3,6 +3,8 @@ import "~/index.css";
 import type { ComponentProps } from "react";
 import { expect, it, vi } from "vite-plus/test";
 import { act, fakeTimers, render } from "../../../test/render";
+import { testUiLocale } from "../../../test/uiLocale";
+import "./composerV9.css";
 
 vi.mock("~/hooks/useSettings", () => ({
   useEnvironmentIdentificationMode: () => "none",
@@ -193,4 +195,67 @@ it("swaps the collapsed composer's send button for Stop while a turn can be stop
     .toBeDisabled();
   await screen.rerender(collapsed({ canInterrupt: false }));
   await expect.element(screen.getByRole("button", { name: "Send message" })).toBeVisible();
+});
+
+it("shows question mode as full text pills: 跳过, 下一题 / 提交, then Stop 10px away", async () => {
+  using _locale = testUiLocale("zh-CN");
+  const root = document.documentElement;
+  const previousTheme = root.getAttribute("data-theme-id");
+  root.setAttribute("data-theme-id", "stardust");
+  using _theme = {
+    [Symbol.dispose]: () =>
+      previousTheme === null
+        ? root.removeAttribute("data-theme-id")
+        : root.setAttribute("data-theme-id", previousTheme),
+  };
+  const props = setup();
+  const onSkip = vi.fn();
+  const view = (isLastQuestion: boolean) => (
+    <form
+      data-chat-composer-form=""
+      style={{ display: "flex", justifyContent: "flex-end", width: "420px" }}
+      onSubmit={(event) => event.preventDefault()}
+    >
+      <ComposerPrimaryActions
+        {...props}
+        compact
+        pendingAction={{
+          questionIndex: isLastQuestion ? 2 : 0,
+          isLastQuestion,
+          canAdvance: true,
+          isResponding: false,
+          isComplete: true,
+          onSkip,
+        }}
+      />
+    </form>
+  );
+  await using screen = await render(view(false));
+  const pill = (action: string) =>
+    document.querySelector<HTMLButtonElement>(`[data-composer-question-action="${action}"]`)!;
+  for (const action of ["skip", "next"]) {
+    const button = pill(action);
+    const style = getComputedStyle(button);
+    // Not squeezed into the 30px send circle: 32 tall, 14 each side, wider than tall.
+    expect(button.getBoundingClientRect().height, action).toBe(32);
+    expect(style.paddingLeft, action).toBe("14px");
+    expect(style.paddingRight, action).toBe("14px");
+    expect(button.getBoundingClientRect().width, action).toBeGreaterThan(50);
+    expect(button.scrollWidth, action).toBeLessThanOrEqual(button.clientWidth);
+    expect(style.borderTopLeftRadius, action).not.toBe("50%");
+  }
+  expect(pill("skip").textContent).toBe("跳过");
+  expect(pill("next").textContent).toBe("下一题");
+  const stop = document.querySelector("[data-composer-question-stop] button")!;
+  expect(
+    Math.round(stop.getBoundingClientRect().left - pill("next").getBoundingClientRect().right),
+  ).toBe(10);
+  await act(() => pill("skip").click());
+  expect(onSkip).toHaveBeenCalledTimes(1);
+  // The last question says 提交.
+  await screen.rerender(view(true));
+  expect(pill("next")).toBeNull();
+  expect(pill("submit").textContent).toBe("提交");
+  expect(pill("submit").getBoundingClientRect().height).toBe(32);
+  expect(pill("previous").textContent).toBe("上一题");
 });

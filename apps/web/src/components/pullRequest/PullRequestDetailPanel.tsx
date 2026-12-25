@@ -37,7 +37,7 @@ import {
   MessageSquareIcon,
   PanelRightIcon,
   TriangleAlertIcon,
-} from "lucide-react";
+} from "~/components/stardust-icons";
 import {
   lazy,
   Suspense,
@@ -180,6 +180,7 @@ import { guideRunKey, useGuideRunStore } from "./guide/guideRunStore";
 import { useReviewGuideWriter } from "./guide/useReviewGuideWriter";
 
 import { changeRequestTermKind, type ChangeRequestTermKind } from "./changeRequestTerm";
+import { uiText } from "../../i18n";
 
 const actionFailureLabels = (term: ChangeRequestTermKind): Record<PullRequestAction, string> => ({
   merge: m(
@@ -1495,7 +1496,7 @@ export function PullRequestDetailPanel({
           ),
         ),
       ].join("\n"),
-      { variant: "destructive" },
+      { variant: "destructive", confirmLabel: uiText("Delete branch") },
     );
     if (confirmed) void perform("delete-branch");
   };
@@ -1731,16 +1732,16 @@ export function PullRequestDetailPanel({
             "col-span-2 grid",
             condensed
               ? "grid-rows-[1fr]"
-              : "grid-rows-[0fr] transition-[grid-template-rows] duration-200 ease-out motion-reduce:transition-none",
+              : "grid-rows-[0fr] transition-[grid-template-rows] duration-(--motion-enter) ease-standard motion-reduce:transition-none",
           )}
         >
           <div
             ref={condensedRowRef}
             className={cn(
-              "min-h-0 overflow-hidden transition-[opacity,transform] duration-150 ease-out motion-reduce:transform-none motion-reduce:transition-none",
+              "min-h-0 overflow-hidden transition-[opacity,transform] duration-(--motion-swap) ease-standard motion-reduce:transform-none motion-reduce:transition-none",
               condensed
                 ? "translate-y-0 opacity-100 delay-50"
-                : "translate-y-1 opacity-0 duration-100",
+                : "translate-y-1 opacity-0 duration-(--motion-hover)",
             )}
             inert={!condensed}
             data-workspace-scroll-swap
@@ -1820,15 +1821,15 @@ export function PullRequestDetailPanel({
             "col-span-2 grid",
             condensed
               ? "grid-rows-[0fr]"
-              : "grid-rows-[1fr] transition-[grid-template-rows] duration-200 ease-out motion-reduce:transition-none",
+              : "grid-rows-[1fr] transition-[grid-template-rows] duration-(--motion-enter) ease-standard motion-reduce:transition-none",
           )}
         >
           <div
             ref={foldRef}
             className={cn(
-              "min-h-0 overflow-hidden transition-[opacity,transform] duration-150 ease-out motion-reduce:transform-none motion-reduce:transition-none",
+              "min-h-0 overflow-hidden transition-[opacity,transform] duration-(--motion-swap) ease-standard motion-reduce:transform-none motion-reduce:transition-none",
               condensed
-                ? "-translate-y-1 opacity-0 duration-100"
+                ? "-translate-y-1 opacity-0 duration-(--motion-hover)"
                 : "translate-y-0 opacity-100 delay-50",
             )}
             inert={condensed}

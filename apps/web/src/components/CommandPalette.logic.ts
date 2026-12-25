@@ -80,8 +80,14 @@ export function browseInputEndPaddingClass(input: {
   return "*:data-[slot=autocomplete-input]:pe-24!";
 }
 export type SearchOverlayMode = "command" | "files" | "content";
+export interface WorkspaceFolderPickerTarget {
+  readonly thread: ScopedThreadRef;
+  readonly mode: "directory" | "project-directory";
+}
+
 export type CommandPaletteOpenIntent =
   | { readonly kind: "new-thread-in" | "change-theme" }
+  | { readonly kind: "change-workspace-folder"; readonly target: WorkspaceFolderPickerTarget }
   | {
       readonly kind: "add-project";
       /** The draft a project is being picked for; one with user content moves to it. */
@@ -118,6 +124,7 @@ export type CommandPaletteUiAction =
     }
   | { readonly _tag: "OpenAddProject"; readonly draftId?: DraftId }
   | { readonly _tag: "OpenNewThreadIn" }
+  | { readonly _tag: "OpenWorkspaceFolder"; readonly target: WorkspaceFolderPickerTarget }
   | { readonly _tag: "OpenChangeTheme" }
   | {
       readonly _tag: "OpenChildSearch";
@@ -176,6 +183,8 @@ export function reduceCommandPaletteUiState(
         kind: "add-project",
         ...(action.draftId ? { draftId: action.draftId } : {}),
       });
+    case "OpenWorkspaceFolder":
+      return openWithIntent({ kind: "change-workspace-folder", target: action.target });
     case "OpenNewThreadIn":
       return openWithIntent({ kind: "new-thread-in" });
     case "OpenChangeTheme":
@@ -383,6 +392,9 @@ export function enumerateCommandPaletteItems(
 export type CommandPaletteMode = "root" | "root-browse" | "submenu" | "submenu-browse";
 
 export type CommandPaletteProject = Project & { readonly displayName: string };
+/** A project's name as shown on rows: the scratch project ("No project") in the UI's language. */
+const projectLabel = (title: string) =>
+  title === "No project" ? m(msg("No project")) : stardustDisplayText(title);
 
 export function buildCommandPaletteProjectMetadata(
   input: {
@@ -423,7 +435,12 @@ export function buildProjectActionItems(input: {
         project.workspaceRoot,
         ...(input.searchTerms?.(project) ?? []),
       ],
-      title: stardustDisplayText(project.displayName),
+      // The scratch project is stored as "No project"; it reads in the UI's language like the
+      // sidebar's group label does.
+      title:
+        project.displayName === "No project"
+          ? m(msg("No project"))
+          : stardustDisplayText(project.displayName),
       description: input.renderDescription?.(project) ?? project.workspaceRoot,
       icon: input.icon(project),
       ...(input.shortcutCommand !== undefined ? { shortcutCommand: input.shortcutCommand } : {}),
@@ -504,7 +521,7 @@ export function buildThreadActionItems<TThread extends BuildThreadActionItemsThr
           latestUserMessageAt: thread.latestUserMessageAt ?? null,
           opens: thread.opens ?? null,
         },
-        projectTitle && stardustDisplayText(projectTitle),
+        projectTitle && projectLabel(projectTitle),
         input.environmentLabelOf?.(thread),
       ),
     };
@@ -518,7 +535,7 @@ export function buildThreadActionItems<TThread extends BuildThreadActionItemsThr
   return rows.map(({ thread, projectTitle, isCurrent, search }) => {
     const descriptionParts: string[] = [];
     if (projectTitle) {
-      descriptionParts.push(stardustDisplayText(projectTitle));
+      descriptionParts.push(projectLabel(projectTitle));
     }
     if (thread.branch) {
       descriptionParts.push(`#${thread.branch}`);
@@ -530,7 +547,7 @@ export function buildThreadActionItems<TThread extends BuildThreadActionItemsThr
     const trailingContent = input.renderTrailingContent?.(thread);
     const description = input.renderDescription
       ? input.renderDescription(thread, {
-          projectTitle: projectTitle && stardustDisplayText(projectTitle),
+          projectTitle: projectTitle && projectLabel(projectTitle),
         })
       : descriptionParts.join(` · `);
     return Object.assign(
@@ -621,6 +638,7 @@ export function filterCommandPaletteGroups(
     };
     projectSearchItems: ReadonlyArray<CommandPaletteActionItem>;
     settingsSearchItems?: ReadonlyArray<CommandPaletteActionItem>;
+    botItems?: ReadonlyArray<CommandPaletteActionItem>;
     threadSearchItems: ReadonlyArray<CommandPaletteActionItem>;
     /** Threads whose messages match, best first; threads already listed are skipped. */
     threadMessageItems?: ReadonlyArray<CommandPaletteActionItem>;
@@ -650,6 +668,7 @@ export function filterCommandPaletteGroups(
       query: input.query,
       projectItems: input.topProjectItems ?? input.projectSearchItems,
       threadItems: input.threadSearchItems,
+      ...(input.botItems ? { botItems: input.botItems } : {}),
     });
   }
   if (normalizedQuery.length === 0) {

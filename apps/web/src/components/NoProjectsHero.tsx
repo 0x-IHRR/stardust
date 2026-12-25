@@ -3,7 +3,7 @@ import { useNavigate } from "@tanstack/react-router";
 import { useUiText } from "~/i18n/useUiText";
 import { workspaceAreaProps } from "../lib/workspaceFocus";
 import { T, useGT } from "gt-react";
-import { MessageSquareDashedIcon, PlusIcon } from "lucide-react";
+import { MessageSquareDashedIcon, PlusIcon } from "~/components/stardust-icons";
 
 import { openCommandPalette } from "../commandPaletteBus";
 import { isElectron } from "../env";

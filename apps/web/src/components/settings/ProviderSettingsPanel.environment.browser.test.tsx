@@ -250,6 +250,42 @@ async function setup() {
 }
 
 describe("EnvironmentProviderSettings routing", () => {
+  it("presents one quiet status for each update phase and restores the action", async () => {
+    await setup();
+    const progress = (message: string) =>
+      setProviders([
+        {
+          ...provider(),
+          updateState: {
+            status: "running",
+            startedAt: null,
+            finishedAt: null,
+            message,
+            output: null,
+          },
+        },
+      ]);
+    await progress("Checking for the latest version");
+    await using _screen = await render(panel());
+    const row = () => document.querySelectorAll("[data-provider-progress]");
+    await vi.waitFor(() => expect(row()[0]?.textContent).toBe("Checking for a new version"));
+    expect(row().length).toBe(1);
+    const folder = import.meta.env.VITE_WORKDESK_STYLE_C_SHOTS;
+    if (folder) {
+      await page.screenshot({ path: folder + "/provider-check.png", animations: "disabled" });
+    }
+    expect(document.body.innerText).not.toContain("Checking for the latest version");
+    await progress("Waiting for running provider work to finish.");
+    await vi.waitFor(() => expect(row()[0]?.textContent).toBe("Waiting for active tasks"));
+    await progress("Verifying the installed version");
+    await vi.waitFor(() => expect(row()[0]?.textContent).toBe("Verifying installed version"));
+    await setProviders([provider()]);
+    await vi.waitFor(() => expect(row().length).toBe(0));
+    await expect
+      .element(page.getByRole("button", { name: "Update", exact: true }).first())
+      .toBeVisible();
+  });
+
   it("does not substitute another account when the requested instance was removed", async () => {
     await setup();
     await setProviders([provider()]);
@@ -564,6 +600,7 @@ describe("EnvironmentProviderSettings instance removal", () => {
       expect.stringContaining("It will also be turned off."),
       {
         variant: "destructive",
+        confirmLabel: "Remove",
       },
     );
     expect(state.mutateProviderInstance).not.toHaveBeenCalled();

@@ -14,7 +14,7 @@ import {
   InfoIcon,
   ChevronDownIcon,
   ChevronRightIcon,
-} from "lucide-react";
+} from "~/components/stardust-icons";
 import {
   isAtomCommandInterrupted,
   squashAtomCommandFailure,
@@ -55,6 +55,7 @@ import { useAtomCommand } from "../../state/use-atom-command";
 import { useSettingsScope } from "./SettingsScopeContext";
 import { TelemetryExportSettings } from "./TelemetryExportSettings";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
+import { uiText } from "../../i18n";
 
 const NUMBER_FORMAT = new Intl.NumberFormat();
 
@@ -879,7 +880,7 @@ function DiagnosticsSettingsBody() {
       try {
         confirmed = await ensureLocalApi().dialogs.confirm(
           gt("Send SIGKILL to process {pid}? This cannot be handled by the process.", { pid }),
-          { variant: "destructive" },
+          { variant: "destructive", confirmLabel: uiText("Force quit") },
         );
       } catch (error) {
         clearSignaling();

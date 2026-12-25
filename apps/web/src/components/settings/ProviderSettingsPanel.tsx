@@ -1,5 +1,3 @@
-import { ProviderFallbackSettings } from "./ProviderFallbackSettings";
-
 import { SettingsGroup } from "./SettingsGroup";
 import { RefreshIcon } from "~/components/ui/refresh-icon";
 import {
@@ -42,7 +40,7 @@ import {
 import * as Arr from "effect/Array";
 import * as Duration from "effect/Duration";
 import * as Result from "effect/Result";
-import { PlusIcon } from "lucide-react";
+import { PlusIcon } from "~/components/stardust-icons";
 import { useRef, useState, type ReactNode } from "react";
 import { msg, T, useGT, useMessages, Var } from "gt-react";
 import { m as resolveNow, type MessageResolver } from "../../i18n/messages";
@@ -105,7 +103,11 @@ import { ProviderInstanceCard } from "./ProviderInstanceCard";
 import { useSecretSources } from "./SecretSourceInput";
 import { TextGeneratorsSettings } from "./TextGeneratorsSettings";
 import { UsageProviderSettings } from "./UsageProviderSettings";
-import { ProviderSetupSection, readAntigravityAuthMethod } from "./ProviderSetupSection";
+import {
+  ProviderSetupSection,
+  configuredBinaryPath,
+  readAntigravityAuthMethod,
+} from "./ProviderSetupSection";
 import { ProviderAuthenticationSection } from "./ProviderAuthenticationSection";
 import { CodexSetupSection, CodexManagedRuntimeFields } from "./CodexSetupSection";
 import { readCodexSetupMode } from "./CodexSetupSection.logic";
@@ -137,6 +139,7 @@ import {
   resolveSelectedProviderEnvironmentId,
 } from "./ProviderSettingsPanel.logic";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
+import { uiText } from "../../i18n";
 
 function providerInstanceName(instance: ProviderInstanceConfig): string {
   return (
@@ -152,7 +155,10 @@ async function confirmProviderInstanceRemoval(
 ): Promise<boolean> {
   const message = `${question}\n${resolveNow(msg("Its saved settings, including any custom binary path, will be removed."))}${consequence}`;
   const confirmed = await settlePromise(() =>
-    ensureLocalApi().dialogs.confirm(message, { variant: "destructive" }),
+    ensureLocalApi().dialogs.confirm(message, {
+      variant: "destructive",
+      confirmLabel: uiText("Remove"),
+    }),
   );
   return confirmed._tag === "Success" && confirmed.value;
 }
@@ -172,10 +178,6 @@ const PROVIDER_SETTINGS = providerClients.definitions.map((definition) => ({
   provider: definition.driverKind,
   hasDefaultInstance: definition.hasDefaultInstance !== false,
 }));
-function configuredBinaryPath(config: unknown): string {
-  if (config === null || typeof config !== "object" || !("binaryPath" in config)) return "";
-  return typeof config.binaryPath === "string" ? config.binaryPath.trim() : "";
-}
 // Subscribe only in the label because every status push restamps all providers' checkedAt.
 function ProviderLastChecked({ environmentId }: { environmentId: EnvironmentId }) {
   const serverProviders =
@@ -786,8 +788,10 @@ export function EnvironmentProviderSettings({
       });
     }
   }
+  const isEnabled = (row: InstanceRow) =>
+    resolveProviderInstanceEnabled(row.explicitInstance ?? { driver: row.driver });
   const configuredOrder = settings.providerOrder ?? [];
-  const orderedRows =
+  const preferredOrder =
     configuredOrder.length > 0
       ? (() => {
           const rank = new Map(configuredOrder.map((id, index) => [String(id), index] as const));
@@ -801,16 +805,23 @@ export function EnvironmentProviderSettings({
           });
         })()
       : rows;
+  const orderedRows = preferredOrder.toSorted(
+    (left, right) => Number(isEnabled(right)) - Number(isEnabled(left)),
+  );
+  const canMoveProvider = (row: InstanceRow, index: number) => {
+    const target = orderedRows[index];
+    return target !== undefined && isEnabled(row) === isEnabled(target);
+  };
   const moveProvider = useStableCallback((instanceId: ProviderInstanceId, delta: -1 | 1) => {
-    const ids = orderedRows.map((row) => row.instanceId);
-    const index = ids.indexOf(instanceId);
-    const target = index + delta;
-    if (index < 0 || target < 0 || target >= ids.length) return;
-    const next = [...ids];
-    const [moved] = next.splice(index, 1);
-    if (!moved) return;
-    next.splice(target, 0, moved);
-    updateSettings({ providerOrder: next });
+    const index = orderedRows.findIndex((row) => row.instanceId === instanceId);
+    const row = orderedRows[index];
+    const target = orderedRows[index + delta];
+    if (!row || !target || !canMoveProvider(row, index + delta)) return;
+    updateSettings({
+      providerOrder: preferredOrder.map((item) =>
+        item === row ? target.instanceId : item === target ? row.instanceId : item.instanceId,
+      ),
+    });
   });
   const targetInstanceMissing =
     targetInstanceId !== undefined &&
@@ -818,7 +829,7 @@ export function EnvironmentProviderSettings({
     !orderedRows.some((row) => row.instanceId === targetInstanceId);
   const selectedRow =
     orderedRows.find((row) => row.instanceId === selectedInstanceId) ??
-    (targetInstanceMissing ? null : (orderedRows[0] ?? null));
+    (targetInstanceMissing ? null : (preferredOrder[0] ?? null));
   const persistInstance = async (
     instanceId: ProviderInstanceId,
     next: ProviderInstanceConfig,
@@ -989,8 +1000,8 @@ export function EnvironmentProviderSettings({
         isDirty={row.isDirty === true}
         mode={mode}
         selected={mode === "list" && selectedRow?.instanceId === row.instanceId}
-        canMoveUp={mode === "list" && index !== undefined && index > 0}
-        canMoveDown={mode === "list" && index !== undefined && index < orderedRows.length - 1}
+        canMoveUp={mode === "list" && index !== undefined && canMoveProvider(row, index - 1)}
+        canMoveDown={mode === "list" && index !== undefined && canMoveProvider(row, index + 1)}
         readOnly={readOnly}
         canWriteSettings={canWriteSettings}
         liveProvider={serverProviders.find((candidate) => candidate.instanceId === row.instanceId)}
@@ -1139,21 +1150,6 @@ export function EnvironmentProviderSettings({
           </div>
         </SettingsGroup>
       </SettingsSection>
-      <ProviderFallbackSettings
-        settings={settings}
-        instances={rows.map((row) => {
-          const instance = row.explicitInstance ?? { driver: row.driver };
-          return { instanceId: row.instanceId, instance, label: providerInstanceName(instance) };
-        })}
-        selectedInstanceId={selectedRow?.instanceId}
-        canWriteSettings={canWriteSettings && !readOnly && projectIds.length === 0}
-        canManageProviders={!readOnly && projectIds.length === 0}
-        onUpdate={updateSettings}
-        onUpdateInstance={(id, instance) => {
-          const previous = settings.providerInstances[id] ?? instance;
-          updateInstance(id, previous, instance);
-        }}
-      />
       <UsageProviderSettings
         key={environmentId}
         environmentId={environmentId}

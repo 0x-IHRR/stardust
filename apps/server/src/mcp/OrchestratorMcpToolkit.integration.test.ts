@@ -593,6 +593,10 @@ describe("orchestrator MCP toolkit", () => {
           );
         const finishedParent = yield* orchestrator.getThreadProjection(parentThreadId);
         expect(
+          finishedParent.subagents.find((task) => task.id === delegatedStart.taskId)
+            ?.dispatchReason,
+        ).toEqual({ kind: "explicit-account" });
+        expect(
           finishedParent.subagents.find((task) => task.id === followupTasks[0]!.id)?.status,
         ).toBe("interrupted");
         expect(

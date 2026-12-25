@@ -1,4 +1,4 @@
-import { InfoIcon } from "lucide-react";
+import { InfoIcon } from "~/components/stardust-icons";
 import { useUiText } from "~/i18n/useUiText";
 import { useCopyToClipboard } from "../../hooks/useCopyToClipboard";
 import { Button, InlineButton } from "../ui/button";

@@ -54,11 +54,17 @@ export function longConversationLevel(input: {
   turns: number;
   ratio: number | null;
   usedTokens?: number | null;
+  botPrimaryConversation?: boolean;
 }): "reminder" | "strong" | null {
   if (input.relationshipToParent === "subagent") return null;
   // Muting ordinary reminders must not hide a session about to exhaust its window.
   if (input.ratio !== null && input.ratio >= 0.95) return "strong";
   if (!input.enabled) return null;
+  if (input.botPrimaryConversation) {
+    return input.ratio !== null && input.ratio >= LONG_CONVERSATION_THRESHOLDS.strong.contextRatio
+      ? "strong"
+      : null;
+  }
   for (const level of ["strong", "reminder"] as const) {
     if (level === "reminder" && input.dismissed) continue;
     const threshold = LONG_CONVERSATION_THRESHOLDS[level];

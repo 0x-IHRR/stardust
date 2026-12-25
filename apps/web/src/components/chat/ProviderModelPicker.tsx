@@ -1,3 +1,4 @@
+import { useClientSettings } from "~/hooks/useSettings";
 import { useUiText } from "~/i18n/useUiText";
 
 import {
@@ -57,7 +58,7 @@ function lockBackgroundScroll(popup: HTMLElement | null) {
     return (
       target instanceof Element &&
       target.closest(
-        "[data-model-picker-content], [data-model-picker-effort], [data-model-picker-option-menu]",
+        "[data-model-picker-sidebar], [data-model-picker-content], [data-model-picker-effort], [data-model-picker-option-menu]",
       )
     );
   };
@@ -133,6 +134,10 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
    */
   effortColumn?: ReactNode;
   footer?: ReactNode;
+  /** A small tag after the composer chip's model name, such as 「Bot 设定」. */
+  chipBadge?: string;
+  /** Closes the popup under everything else, such as the Bot thread's model question. */
+  extraFooter?: ReactNode;
 }) {
   const uiText = useUiText();
   const composerFloatingLayerProps = useComposerMenuProps();
@@ -178,6 +183,7 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
       ? undefined
       : selectedInstanceOptions[0]);
   const useChip = Boolean(props.isComposerOwned && !props.selectedModels && !props.triggerLabel);
+  const autoRouting = useClientSettings((settings) => settings.autoModelRouting);
   const chipProvider = activeEntry?.driverKind;
   const modelSlug = selectedModel?.slug ?? props.model;
   const ChipIcon =
@@ -204,9 +210,11 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
           .filter((entry) => entry.driverKind === activeEntry.driverKind)
           .findIndex((entry) => entry.instanceId === activeEntry.instanceId) + 1
       : 0;
-  const shortTitle = useChip
+  const chipModelTitle = useChip
     ? triggerTitle.replace(/^Claude[ -]+/i, "").replace(/\s+(?:Preview|Latest)$/i, "")
     : triggerTitle;
+  // With 自动 on the chip still names the model the next turn starts from.
+  const shortTitle = useChip && autoRouting ? `自动 · ${chipModelTitle}` : chipModelTitle;
   const shortCharacters = Array.from(shortTitle);
   const splitLongName = shortCharacters.length > 18;
 
@@ -498,6 +506,14 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
                   {shortCharacters.slice(-7).join("")}
                 </span>
               ) : null}
+              {props.chipBadge ? (
+                <span
+                  data-model-chip-badge=""
+                  className="ml-1 rounded-[5px] bg-[color-mix(in_srgb,var(--stardust-accent,#6d5ce8)_16%,transparent)] px-1.5 text-[10px] leading-4 font-medium text-[var(--stardust-accent,#6d5ce8)]"
+                >
+                  {props.chipBadge}
+                </span>
+              ) : null}
               {props.triggerEffortLevel !== undefined ? (
                 <span data-model-effort-track aria-hidden>
                   {[0, 1, 2, 3, 4].map((level) => (
@@ -568,10 +584,14 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
                 {props.effortColumn}
               </div>
               {props.footer}
+              {props.extraFooter}
             </div>
           </DockedPickerContext>
         ) : (
-          <div data-v9-picker-stack>{picker}</div>
+          <div data-v9-picker-stack>
+            {picker}
+            {props.extraFooter}
+          </div>
         )}
         {props.selectedModels === undefined && !docked ? (
           <ChatGptSharingControl provider={activeEntry?.snapshot ?? null} />

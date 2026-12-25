@@ -7,6 +7,7 @@ import * as NodeFS from "node:fs";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 import { afterEach, describe, expect, it } from "@effect/vitest";
+import { vi } from "vite-plus/test";
 import * as Effect from "effect/Effect";
 import * as Pty from "@t3tools/shared/PtyAdapter";
 import type { HookCallback, SDKMessage, SDKUserMessage } from "@anthropic-ai/claude-agent-sdk";
@@ -70,7 +71,11 @@ async function nextResult(query: ClaudeTerminalQueryRuntime) {
   }
 }
 
-async function fixture(failStart = false, rejectSpawn = false, finishWithSteering = false) {
+async function fixture(
+  failStart: boolean | "silent" | "consent" | "refuse" | "mismatch" = false,
+  rejectSpawn = false,
+  finishWithSteering = false,
+) {
   const root = NodeFS.realpathSync(
     NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "t3-tui-runtime-test-")),
   );
@@ -93,7 +98,10 @@ async function fixture(failStart = false, rejectSpawn = false, finishWithSteerin
   const kills: number[] = [];
   const drains: Array<() => Promise<void>> = [];
   const submitted = Promise.withResolvers<void>();
+  const unsubmitted = Promise.withResolvers<void>();
   const approvals: unknown[] = [];
+  const keys: string[] = [];
+  const trust = failStart === "consent" || failStart === "refuse" || failStart === "mismatch";
   let activeHook = "";
   const append = (row: object) =>
     NodeFS.appendFileSync(
@@ -142,13 +150,22 @@ async function fixture(failStart = false, rejectSpawn = false, finishWithSteerin
             pid: 12345 + spawns.length,
             onData(listener) {
               dataListener = listener;
+              if (trust)
+                queueMicrotask(() =>
+                  listener(
+                    "Accessingworkspace:" +
+                      input.cwd +
+                      (failStart === "mismatch" ? "/other" : "") +
+                      "\nQuicksafetycheck:\n❯ No, exit\nYes, I trust this folder\nenter to confirm · esc to cancel",
+                  ),
+                );
               return () => {
                 dataListener = undefined;
               };
             },
             onExit(listener) {
               exitListeners.add(listener);
-              if (failStart) queueMicrotask(() => listener({ exitCode: 7, signal: null }));
+              if (failStart === true) queueMicrotask(() => listener({ exitCode: 7, signal: null }));
               return () => {
                 exitListeners.delete(listener);
               };
@@ -159,6 +176,15 @@ async function fixture(failStart = false, rejectSpawn = false, finishWithSteerin
               for (const listener of exitListeners) listener({ exitCode: 0, signal: null });
             },
             write(data) {
+              if (trust && keys.length < 2) {
+                keys.push(String(data));
+                if (data === "\x1b[B") dataListener?.("\nNo, exit\n❯ Yes, I trust this folder");
+                if (data === "\r")
+                  enqueue(async () => {
+                    await hook("session-start");
+                  });
+                return;
+              }
               if (data === "\x1b") {
                 enqueue(async () => {
                   append({
@@ -171,6 +197,11 @@ async function fixture(failStart = false, rejectSpawn = false, finishWithSteerin
               } else if (data === "\r") {
                 const text = typed;
                 typed = "";
+                if (text === "UNSUBMITTED" || text === "SUBMIT_HOOK_BUSY") {
+                  if (text === "SUBMIT_HOOK_BUSY") dataListener?.("Running UserPromptSubmit hooks");
+                  unsubmitted.resolve();
+                  return;
+                }
                 enqueue(async () => {
                   if (waitingForSteering) {
                     // A trailing standalone attachment paste can stay in the input box.
@@ -311,7 +342,23 @@ async function fixture(failStart = false, rejectSpawn = false, finishWithSteerin
             : {}),
         },
         ...(resume ? { resume: session } : { sessionId: session }),
-        canUseTool: async (_name, toolInput) => ({ behavior: "allow", updatedInput: toolInput }),
+        canUseTool: async (name, toolInput) => {
+          if (trust) {
+            expect(name).toBe("AskUserQuestion");
+            const { question, options } = (
+              toolInput.questions as { question: string; options: { label: string }[] }[]
+            )[0]!;
+            expect(question).toContain(NodePath.join(root, "workspace"));
+            approvals.push(question);
+            return {
+              behavior: "allow",
+              updatedInput: {
+                answers: { [question]: options[failStart === "consent" ? 1 : 0]!.label },
+              },
+            };
+          }
+          return { behavior: "allow", updatedInput: toolInput };
+        },
       },
     });
     cleanup.push(query.close);
@@ -336,7 +383,9 @@ async function fixture(failStart = false, rejectSpawn = false, finishWithSteerin
     tracking,
     kills,
     approvals,
+    keys,
     submitted,
+    unsubmitted,
     append,
     recordCompletedTurn,
     hook,
@@ -345,6 +394,27 @@ async function fixture(failStart = false, rejectSpawn = false, finishWithSteerin
 }
 
 describe("Claude terminal runtime (offline PTY fixture)", () => {
+  it.live("continues only after explicit trust and the selection redraw", () =>
+    Effect.promise(async () => {
+      const f = await fixture("consent");
+      const { query } = f.open();
+      await vi.waitFor(() => expect(f.keys).toEqual(["\x1b[B", "\r"]), { timeout: 4000 });
+      expect(f.approvals).toHaveLength(1);
+      await f.drain();
+      query.close();
+    }),
+  );
+  for (const mode of ["refuse", "mismatch"] as const) {
+    it.live("sends no keys on workspace " + mode, () =>
+      Effect.promise(async () => {
+        const f = await fixture(mode);
+        const { query } = f.open();
+        await expect(query.next()).rejects.toThrow(/Claude 需要确认项目目录/);
+        expect(f.keys).toEqual([]);
+        expect(f.approvals).toHaveLength(mode === "refuse" ? 1 : 0);
+      }),
+    );
+  }
   it.live("reports an unprompted native resume and preserves the stop decision", () =>
     Effect.promise(async () => {
       const f = await fixture();
@@ -411,6 +481,26 @@ describe("Claude terminal runtime (offline PTY fixture)", () => {
       query.close();
     }),
   );
+  it.live(
+    "distinguishes missing startup hooks without retrying or exposing terminal contents",
+    () =>
+      Effect.promise(async () => {
+        const f = await fixture("silent");
+        const { query } = f.open();
+        await vi.waitFor(() => expect(f.spawns).toHaveLength(1));
+        const now = Date.now;
+        const clock = vi.spyOn(Date, "now").mockImplementation(() => now() + 91_000);
+        try {
+          await expect(query.next()).rejects.toThrow(
+            /^Claude Code 启动超时（90 秒），未收到会话就绪通知。请检查终端启动提示和本地连接。$/,
+          );
+          expect(f.spawns).toHaveLength(1);
+        } finally {
+          clock.mockRestore();
+        }
+      }),
+  );
+
   it.live("reports a failed TUI start without creating an SDK or print-mode child", () =>
     Effect.promise(async () => {
       const f = await fixture(true);
@@ -468,11 +558,44 @@ describe("Claude terminal runtime (offline PTY fixture)", () => {
       await f.submitted.promise;
       const result = nextResult(query);
       await query.interrupt();
-      expect((await result).result).toMatchObject({ terminal_reason: "aborted_streaming" });
+      const interrupted = (await result).result;
+      expect(interrupted).toMatchObject({ terminal_reason: "aborted_streaming" });
+      expect(interrupted).not.toHaveProperty("prompt_dropped");
       await f.drain();
       query.close();
       expect(f.spawns).toHaveLength(1);
       expect(f.kills).toEqual([12346]);
+    }),
+  );
+
+  it.live.each([
+    { text: "UNSUBMITTED", dropped: true },
+    { text: "SUBMIT_HOOK_BUSY", dropped: undefined },
+  ])("reports delivery on terminal timeout: $text", ({ text, dropped }) =>
+    Effect.promise(async () => {
+      const f = await fixture();
+      const { input, query } = f.open();
+      input.offer("ONE");
+      expect((await nextResult(query)).result).toMatchObject({ result: "DONE:ONE" });
+
+      const uuid = input.offer(text);
+      await f.unsubmitted.promise;
+      const now = Date.now;
+      const clock = vi.spyOn(Date, "now").mockImplementation(() => now() + 121_000);
+      try {
+        const { result } = await nextResult(query);
+        expect(result).toMatchObject({
+          terminal_reason: "aborted_streaming",
+          user_message_uuids: [uuid],
+        });
+        if (dropped) {
+          expect(result).toHaveProperty("prompt_dropped", true);
+        } else {
+          expect(result).not.toHaveProperty("prompt_dropped");
+        }
+      } finally {
+        clock.mockRestore();
+      }
     }),
   );
 

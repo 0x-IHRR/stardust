@@ -1,9 +1,10 @@
 import type { ProviderDriverKind } from "@t3tools/contracts";
 import { T } from "gt-react";
-import { FolderGit2Icon, FolderIcon, GitBranchIcon } from "lucide-react";
+import { FolderGit2Icon, FolderIcon, GitBranchIcon } from "~/components/stardust-icons";
 import { ProjectFavicon, type ProjectFaviconProject } from "./ProjectFavicon";
 import { ProviderInstanceIcon } from "./chat/ProviderInstanceIcon";
 import { cn } from "~/lib/utils";
+import { uiText } from "../i18n";
 
 import { MiddleTruncate } from "./ui/middle-truncate";
 
@@ -49,7 +50,9 @@ export function ThreadCommandSubtitle(props: {
   const showHarness =
     variant !== "favicon-workspace" && props.driverKind != null && props.providerDisplayName;
 
-  const projectLabel = props.projectTitle?.trim() || null;
+  const rawProject = props.projectTitle?.trim() || null;
+  // The scratch project is stored as "No project"; show it in the UI's language.
+  const projectLabel = rawProject === "No project" ? uiText("No project") : rawProject;
   const branchLabel = props.branch?.trim() || null;
 
   if (!projectLabel && !branchLabel && !props.isCurrent && !showHarness) {

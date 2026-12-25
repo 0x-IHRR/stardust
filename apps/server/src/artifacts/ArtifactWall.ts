@@ -2,25 +2,31 @@ import * as Config from "effect/Config";
 // @effect-diagnostics nodeBuiltinImport:off - bounded header reads and canonical inode identities.
 import * as NodeCrypto from "node:crypto";
 import * as NodeFSP from "node:fs/promises";
+import type * as NodeFS from "node:fs";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 import type { WallArtifact, WallArtifactVerification } from "@t3tools/contracts";
 import { readImageDimensions } from "@t3tools/shared/imageDimensions";
+import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
 import * as Clock from "effect/Clock";
 import * as Option from "effect/Option";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
+import * as Semaphore from "effect/Semaphore";
 import * as SqlClient from "effect/sql/SqlClient";
+import type { SqlError } from "effect/sql/SqlError";
 import * as ServerConfig from "../config.ts";
 import { openMediaFile, readMediaFileHeader } from "../assets/MediaFile.ts";
 import {
   artifactKind,
   artifactReferenceIsFresh,
-  resolveArtifactCandidates,
+  collectArtifactReferences,
+  resolveCollectedArtifactCandidates,
   dedupeCandidates,
   excludedArtifactPath,
+  type ArtifactReferences,
   type ArtifactRecord,
 } from "./collection.ts";
 import {
@@ -62,6 +68,13 @@ interface AllowedFile {
 }
 const isArtifactCheckRejected = Schema.is(ArtifactCheckRejected);
 const isArtifactWallError = Schema.is(ArtifactWallError);
+const HISTORY_PAGE_SIZE = 32;
+const MAX_CACHED_IMAGE_HEADERS = 8_192;
+interface HistoryRow {
+  row_id: number;
+  payload_json: string;
+  created_at: string;
+}
 export class ArtifactWall extends Context.Service<
   ArtifactWall,
   {
@@ -91,10 +104,47 @@ const make = Effect.gen(function* () {
   const config = yield* ServerConfig.ServerConfig;
   const allowed = new Map<string, AllowedFile>();
   const keys = new Map<string, string>();
+  const imageHeaders = new Map<
+    string,
+    { readonly revision: string; readonly dimensions: ReturnType<typeof readImageDimensions> }
+  >();
+  // A cold wall must leave libuv filesystem workers available to the rest of the server.
+  const headerReads = yield* Semaphore.make(2);
+  const imageDimensions = Effect.fnUntraced(function* (
+    filePath: string,
+    revision: string,
+    identity: { readonly device: string; readonly inode: string },
+  ) {
+    return yield* headerReads.withPermits(1)(
+      Effect.gen(function* () {
+        const cached = imageHeaders.get(filePath);
+        if (cached?.revision === revision) return cached.dimensions;
+        const result = yield* Effect.scoped(
+          openMediaFile(filePath, identity).pipe(
+            Effect.flatMap((file) =>
+              file && artifactRevision(file.info) === revision
+                ? readMediaFileHeader(filePath, file, 65_536).pipe(
+                    Effect.map((header) => Option.some(readImageDimensions(header))),
+                  )
+                : Effect.succeedNone,
+            ),
+          ),
+        ).pipe(Effect.orElseSucceed(Option.none));
+        if (Option.isNone(result)) return null;
+        if (imageHeaders.size >= MAX_CACHED_IMAGE_HEADERS && cached === undefined) {
+          const oldest = imageHeaders.keys().next().value;
+          if (oldest !== undefined) imageHeaders.delete(oldest);
+        }
+        imageHeaders.set(filePath, { revision, dimensions: result.value });
+        return result.value;
+      }).pipe(Effect.uninterruptible),
+    );
+  });
   const threadRecordCache = new Map<
     string,
-    { readonly fingerprint: string; readonly records: readonly ArtifactRecord[] }
+    { readonly fingerprint: string; readonly references: ArtifactReferences }
   >();
+  const homeDir = NodeOS.homedir();
   const extraRoots = (yield* Config.String("T3CODE_ARTIFACT_EXCLUDE_DIRS").pipe(
     Config.withDefault(""),
   ))
@@ -113,108 +163,141 @@ const make = Effect.gen(function* () {
          (${scope}='project' AND t.archived_at IS NULL AND t.project_id=(
            SELECT project_id FROM orchestration_v2_projection_threads WHERE thread_id=${threadId} AND deleted_at IS NULL)))`;
     const decodePayload = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Unknown));
-    const records: ArtifactRecord[] = [];
-    // Read only the requested real project; skip re-parsing threads whose message/turn-item counts and rowids did not change.
-    for (const thread of threads) {
-      const [msgSummary, itemSummary] = yield* Effect.all([
-        sql<{ cnt: number; max_row: number | null }>`
-          SELECT COUNT(*) AS cnt, MAX(rowid) AS max_row FROM orchestration_v2_projection_messages
-          WHERE thread_id=${thread.thread_id} AND role IN ('assistant','user')`,
-        sql<{ cnt: number; max_row: number | null }>`
-          SELECT COUNT(*) AS cnt, MAX(rowid) AS max_row FROM orchestration_v2_projection_turn_items
-          WHERE thread_id=${thread.thread_id}
-          AND type IN ('file_change','command_execution','dynamic_tool','assistant_message','user_message')`,
-      ]);
-      const msgCount = Number(msgSummary[0]?.cnt ?? 0);
-      const itemCount = Number(itemSummary[0]?.cnt ?? 0);
-      if (msgCount === 0 && itemCount === 0) {
-        threadRecordCache.delete(thread.thread_id);
-        continue;
-      }
-      const fingerprint = `${thread.cwd ?? ""}|${msgCount}:${msgSummary[0]?.max_row ?? 0}|${itemCount}:${itemSummary[0]?.max_row ?? 0}`;
-      const cached = threadRecordCache.get(thread.thread_id);
-      if (cached !== undefined && cached.fingerprint === fingerprint) {
-        for (const rec of cached.records) records.push(rec);
-        continue;
-      }
-      const rows = yield* sql<{ payload_json: string; created_at: string }>`
-        SELECT payload_json, created_at FROM orchestration_v2_projection_messages
-          WHERE thread_id=${thread.thread_id} AND role IN ('assistant','user')
-        UNION ALL SELECT payload_json, COALESCE(json_extract(payload_json,'$.startedAt'), updated_at) AS created_at
-          FROM orchestration_v2_projection_turn_items WHERE thread_id=${thread.thread_id}
-          AND type IN ('file_change','command_execution','dynamic_tool','assistant_message','user_message')`;
-      const threadRecords: ArtifactRecord[] = [];
-      for (const row of rows) {
-        const payload = decodePayload(row.payload_json);
-        if (
-          Option.isSome(payload) &&
-          typeof payload.value === "object" &&
-          payload.value !== null &&
-          !Array.isArray(payload.value)
-        )
-          threadRecords.push({
+    // Let abandoned requests stop between pages. Fully scanned threads stay warm for the next poll.
+    const references = yield* NodeSqliteClient.readOnly(
+      Effect.gen(function* () {
+        const references: ArtifactReferences[] = [];
+        // Read only the requested real project; skip re-parsing threads whose message/turn-item counts and rowids did not change.
+        for (const thread of threads) {
+          const [msgSummary, itemSummary] = yield* Effect.all([
+            sql<{ cnt: number; max_row: number | null }>`
+            SELECT COUNT(*) AS cnt, MAX(rowid) AS max_row FROM orchestration_v2_projection_messages
+            WHERE thread_id=${thread.thread_id} AND role IN ('assistant','user')`,
+            sql<{ cnt: number; max_row: number | null }>`
+            SELECT COUNT(*) AS cnt, MAX(rowid) AS max_row FROM orchestration_v2_projection_turn_items
+            WHERE thread_id=${thread.thread_id}
+            AND type IN ('file_change','command_execution','dynamic_tool','assistant_message','user_message')`,
+          ]);
+          const msgCount = Number(msgSummary[0]?.cnt ?? 0);
+          const itemCount = Number(itemSummary[0]?.cnt ?? 0);
+          if (msgCount === 0 && itemCount === 0) {
+            threadRecordCache.delete(thread.thread_id);
+            continue;
+          }
+          const fingerprint = `${thread.cwd ?? ""}|${msgCount}:${msgSummary[0]?.max_row ?? 0}|${itemCount}:${itemSummary[0]?.max_row ?? 0}`;
+          const cached = threadRecordCache.get(thread.thread_id);
+          if (cached !== undefined && cached.fingerprint === fingerprint) {
+            references.push(cached.references);
+            continue;
+          }
+          const threadReferences: ArtifactReferences = {
             threadId: thread.thread_id,
             cwd: thread.cwd ?? "",
-            createdAt: row.created_at,
-            payload: payload.value as Record<string, unknown>,
+            candidates: [],
+            commandRoots: new Set(),
+          };
+          const collectPages = Effect.fnUntraced(function* (
+            lastRow: number | null | undefined,
+            readPage: (
+              after: number,
+              through: number,
+            ) => Effect.Effect<readonly HistoryRow[], SqlError>,
+          ) {
+            if (lastRow == null) return;
+            let after = Number.MIN_SAFE_INTEGER;
+            while (after < lastRow) {
+              const page = yield* readPage(after, lastRow);
+              const last = page.at(-1);
+              if (!last) break;
+              const records: ArtifactRecord[] = [];
+              for (const row of page) {
+                const payload = decodePayload(row.payload_json);
+                if (
+                  Option.isSome(payload) &&
+                  typeof payload.value === "object" &&
+                  payload.value !== null &&
+                  !Array.isArray(payload.value)
+                ) {
+                  records.push({
+                    threadId: thread.thread_id,
+                    cwd: threadReferences.cwd,
+                    createdAt: row.created_at,
+                    payload: payload.value as Record<string, unknown>,
+                  });
+                }
+              }
+              collectArtifactReferences(threadReferences, records, config.attachmentsDir, homeDir);
+              after = last.row_id;
+            }
           });
-      }
-      if (threadRecordCache.size >= 1500) {
-        const oldestKey = threadRecordCache.keys().next().value;
-        if (oldestKey !== undefined) threadRecordCache.delete(oldestKey);
-      }
-      threadRecordCache.set(thread.thread_id, { fingerprint, records: threadRecords });
-      for (const rec of threadRecords) records.push(rec);
-    }
+          yield* collectPages(
+            msgSummary[0]?.max_row,
+            (after, through) => sql<HistoryRow>`
+            SELECT rowid AS row_id, payload_json, created_at FROM orchestration_v2_projection_messages
+            WHERE thread_id=${thread.thread_id} AND role IN ('assistant','user')
+              AND rowid>${after} AND rowid<=${through}
+            ORDER BY rowid LIMIT ${HISTORY_PAGE_SIZE}`,
+          );
+          yield* collectPages(
+            itemSummary[0]?.max_row,
+            (after, through) => sql<HistoryRow>`
+            SELECT rowid AS row_id, payload_json,
+              COALESCE(json_extract(payload_json,'$.startedAt'), updated_at) AS created_at
+            FROM orchestration_v2_projection_turn_items WHERE thread_id=${thread.thread_id}
+              AND type IN ('file_change','command_execution','dynamic_tool','assistant_message','user_message')
+              AND rowid>${after} AND rowid<=${through}
+            ORDER BY rowid LIMIT ${HISTORY_PAGE_SIZE}`,
+          );
+          if (threadRecordCache.size >= 1500) {
+            const oldestKey = threadRecordCache.keys().next().value;
+            if (oldestKey !== undefined) threadRecordCache.delete(oldestKey);
+          }
+          threadRecordCache.set(thread.thread_id, { fingerprint, references: threadReferences });
+          references.push(threadReferences);
+        }
+        return references;
+      }),
+    );
+    const probedFiles = new Map<string, { path: string; stat: NodeFS.BigIntStats }>();
     const candidates = yield* Effect.tryPromise({
-      try: () =>
-        resolveArtifactCandidates(records, config.attachmentsDir, {
-          homeDir: NodeOS.homedir(),
+      try: (signal) =>
+        resolveCollectedArtifactCandidates(references, {
+          homeDir,
+          signal,
           isFile: async (path) => {
             if (excludedArtifactPath(path, extraRoots)) return false;
             try {
+              // Most inferred paths are missing. Avoid canonical resolution for those misses.
+              const leaf = await NodeFSP.lstat(path);
+              if (!leaf.isFile() && !leaf.isSymbolicLink()) return false;
               const canonical = await NodeFSP.realpath(path);
               if (excludedArtifactPath(canonical, extraRoots)) return false;
-              const stat = await NodeFSP.stat(canonical);
-              return stat.isFile() && stat.ino !== 0;
+              const stat = await NodeFSP.stat(canonical, { bigint: true });
+              if (!stat.isFile() || stat.ino === 0n) return false;
+              probedFiles.set(path, { path: canonical, stat });
+              return true;
             } catch {
               return false;
             }
           },
         }),
       catch: (cause) => new ArtifactWallError({ cause }),
-    });
+    }).pipe(Effect.withSpan("ArtifactWall.resolveCandidates"));
     const threadCreatedAt = new Map(threads.map((thread) => [thread.thread_id, thread.created_at]));
-    const files = yield* Effect.forEach(
-      candidates,
-      (candidate) =>
-        Effect.tryPromise({
-          try: async () => {
-            if (excludedArtifactPath(candidate.path, extraRoots)) return null;
-            try {
-              const canonical = await NodeFSP.realpath(candidate.path);
-              if (excludedArtifactPath(canonical, extraRoots)) return null;
-              const stat = await NodeFSP.stat(canonical, { bigint: true });
-              if (
-                !stat.isFile() ||
-                stat.ino === 0n ||
-                !artifactReferenceIsFresh(
-                  candidate.source,
-                  Number(stat.mtimeMs),
-                  threadCreatedAt.get(candidate.threadId) ?? "",
-                )
-              )
-                return null;
-              return { candidate: { ...candidate, path: canonical }, stat };
-            } catch {
-              return null;
-            }
-          },
-          catch: (cause) => new ArtifactWallError({ cause }),
-        }),
-      { concurrency: 8 },
-    );
-    const existing = files.filter((f) => f !== null);
+    const existing = candidates.flatMap((candidate) => {
+      const file = probedFiles.get(candidate.path);
+      if (
+        !file ||
+        !artifactReferenceIsFresh(
+          candidate.source,
+          Number(file.stat.mtimeMs),
+          threadCreatedAt.get(candidate.threadId) ?? "",
+        )
+      ) {
+        return [];
+      }
+      return [{ candidate: { ...candidate, path: file.path }, stat: file.stat }];
+    });
     const stats = new Map(existing.map((f) => [f.candidate.path, f.stat]));
     const unique = dedupeCandidates(existing.map((f) => f.candidate));
     const now = yield* Clock.currentTimeMillis;
@@ -223,76 +306,53 @@ const make = Effect.gen(function* () {
         allowed.delete(id);
         keys.delete(entry.artifact.path);
       }
-    const context = yield* Effect.context<never>();
     return yield* Effect.forEach(
       unique,
       (candidate) =>
-        Effect.tryPromise({
-          try: async () => {
-            const stat = stats.get(candidate.path)!;
-            const extension = NodePath.extname(candidate.path).slice(1).toLowerCase();
-            const kind = artifactKind(extension);
-            const revision = artifactRevision(stat);
-            const previousId = keys.get(candidate.path);
-            const previous = previousId === undefined ? undefined : allowed.get(previousId);
-            // Re-stat every poll, but read a valid image header only once per full file revision.
-            // The revision includes device/inode/size/mtime/ctime; file serving still validates its descriptor.
-            const dimensions =
-              kind === "image" &&
-              previous?.artifact.revision === revision &&
-              previous.artifact.width !== undefined &&
-              previous.artifact.height !== undefined
-                ? { width: previous.artifact.width, height: previous.artifact.height }
-                : kind === "image"
-                  ? await Effect.runPromiseWith(context)(
-                      Effect.scoped(
-                        openMediaFile(candidate.path, {
-                          device: String(stat.dev),
-                          inode: String(stat.ino),
-                        }).pipe(
-                          Effect.flatMap((file) =>
-                            file
-                              ? readMediaFileHeader(candidate.path, file, 65536).pipe(
-                                  Effect.map(readImageDimensions),
-                                )
-                              : Effect.succeed(null),
-                          ),
-                          Effect.orElseSucceed(() => null),
-                        ),
-                      ),
-                    )
-                  : null;
-            const id =
-              previous?.artifact.revision === revision
-                ? previousId!
-                : NodeCrypto.randomBytes(32).toString("hex");
-            if (previousId !== undefined && previousId !== id) allowed.delete(previousId);
-            const artifact: WallArtifact = {
-              ...candidate,
-              id,
-              extension,
-              kind,
-              sizeBytes: Number(stat.size),
-              revision,
-              modifiedAt: stat.mtime.toISOString(),
-              verification: await readArtifactVerification(
+        Effect.gen(function* () {
+          const stat = stats.get(candidate.path)!;
+          const extension = NodePath.extname(candidate.path).slice(1).toLowerCase();
+          const kind = artifactKind(extension);
+          const revision = artifactRevision(stat);
+          const identity = { device: String(stat.dev), inode: String(stat.ino) };
+          const dimensions =
+            kind === "image" ? yield* imageDimensions(candidate.path, revision, identity) : null;
+          const verification = yield* Effect.tryPromise({
+            try: () =>
+              readArtifactVerification(
                 config.baseDir,
                 candidate.threadId,
                 candidate.path,
                 revision,
               ),
-              ...dimensions,
-            };
-            keys.set(candidate.path, id);
-            allowed.set(id, {
-              artifact,
-              device: String(stat.dev),
-              inode: String(stat.ino),
-              expires: now + 15 * 60_000,
-            });
-            return artifact;
-          },
-          catch: (cause) => new ArtifactWallError({ cause }),
+            catch: (cause) => new ArtifactWallError({ cause }),
+          });
+          // Capabilities can expire independently of immutable header metadata.
+          const previousId = keys.get(candidate.path);
+          const previous = previousId === undefined ? undefined : allowed.get(previousId);
+          const id =
+            previous?.artifact.revision === revision
+              ? previousId!
+              : NodeCrypto.randomBytes(32).toString("hex");
+          if (previousId !== undefined && previousId !== id) allowed.delete(previousId);
+          const artifact: WallArtifact = {
+            ...candidate,
+            id,
+            extension,
+            kind,
+            sizeBytes: Number(stat.size),
+            revision,
+            modifiedAt: stat.mtime.toISOString(),
+            verification,
+            ...dimensions,
+          };
+          keys.set(candidate.path, id);
+          allowed.set(id, {
+            artifact,
+            ...identity,
+            expires: now + 15 * 60_000,
+          });
+          return artifact;
         }),
       { concurrency: 8 },
     );

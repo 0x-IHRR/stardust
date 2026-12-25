@@ -73,6 +73,51 @@ const fixture = Effect.gen(function* () {
   return { cwd, sql };
 });
 describe("ArtifactWall service", () => {
+  it.effect("collects historical artifacts across multiple history pages", () =>
+    Effect.gen(function* () {
+      const { cwd, sql } = yield* fixture;
+      const payload = JSON.stringify({ role: "assistant", text: "Routine historical message" });
+      yield* sql`WITH RECURSIVE seq(n) AS (
+          VALUES (1) UNION ALL SELECT n + 1 FROM seq WHERE n < 64
+        ) INSERT INTO orchestration_v2_projection_messages
+        SELECT 'one', 'assistant', '2026-10-06T01:00:00Z', ${payload} FROM seq`;
+      const turnPayload = JSON.stringify({
+        type: "file_change",
+        changes: [{ path: "./paged-turn.pdf" }],
+      });
+      yield* sql`WITH RECURSIVE seq(n) AS (
+          VALUES (1) UNION ALL SELECT n + 1 FROM seq WHERE n < 64
+        ) INSERT INTO orchestration_v2_projection_turn_items
+        SELECT 'one', 'command_execution', '2026-10-06T01:00:00Z', '{}' FROM seq`;
+      yield* Effect.promise(async () => {
+        await NodeFSP.writeFile(NodePath.join(cwd, "paged-message.pdf"), "message artifact");
+        await NodeFSP.writeFile(NodePath.join(cwd, "paged-turn.pdf"), "turn artifact");
+      });
+      yield* sql`INSERT INTO orchestration_v2_projection_messages VALUES
+        ('one','assistant','2026-10-06T01:00:00Z',${JSON.stringify({ role: "assistant", text: "./paged-message.pdf" })})`;
+      yield* sql`INSERT INTO orchestration_v2_projection_turn_items VALUES
+        ('one','file_change','2026-10-06T01:00:00Z',${turnPayload})`;
+      const wall = yield* ArtifactWall.ArtifactWall;
+      const statements: Tracer.NativeSpan[] = [];
+      const tracer = Tracer.make({
+        span(options) {
+          const span = new Tracer.NativeSpan(options);
+          if (options.name === "sqlite") statements.push(span);
+          return span;
+        },
+      });
+      const items = yield* wall.list("one", "project").pipe(Effect.withTracer(tracer));
+      expect(items.map((item) => item.name)).toEqual(
+        expect.arrayContaining(["one.pdf", "two.pdf", "paged-message.pdf", "paged-turn.pdf"]),
+      );
+      expect(
+        statements.filter((span) =>
+          String(span.attributes.get("db.query.text")).includes("SELECT rowid AS row_id"),
+        ).length,
+      ).toBeGreaterThanOrEqual(6);
+    }).pipe(Effect.provide(layer)),
+  );
+
   it.effect(
     "binds real command evidence to a file revision and expires it after an in-place edit",
     () =>
@@ -252,6 +297,12 @@ describe("ArtifactWall service", () => {
       expect(opens).toBe(1);
       expect((yield* list).find((a) => a.path === path)).toEqual(first);
       expect(opens).toBe(1);
+      yield* TestClock.adjust("16 minutes");
+      expect(yield* Effect.scoped(wall.open(first.id))).toBeNull();
+      const renewed = (yield* list).find((a) => a.path === path)!;
+      expect(renewed.id).not.toBe(first.id);
+      expect(renewed).toMatchObject({ width: 32, height: 64 });
+      expect(opens).toBe(1);
       // Same byte length, changed metadata: invalidate the header and capability.
       const stat = yield* Effect.promise(() => NodeFSP.stat(path));
       yield* Effect.promise(async () => {
@@ -261,11 +312,52 @@ describe("ArtifactWall service", () => {
       const changed = (yield* list).find((a) => a.path === path)!;
       expect(changed).toMatchObject({ width: 96, height: 64 });
       expect(changed.revision).not.toBe(first.revision);
-      expect(changed.id).not.toBe(first.id);
+      expect(changed.id).not.toBe(renewed.id);
       expect(opens).toBe(2);
       yield* Effect.promise(() => NodeFSP.unlink(path));
       expect((yield* list).some((a) => a.path === path)).toBe(false);
       expect(yield* Effect.scoped(wall.open(changed.id))).toBeNull();
+    }).pipe(Effect.provide(layer)),
+  );
+  it.effect("limits simultaneous image header probes across overlapping lists", () =>
+    Effect.gen(function* () {
+      const { cwd, sql } = yield* fixture;
+      const names = Array.from({ length: 6 }, (_, index) => `image-${index}.png`);
+      yield* Effect.promise(() =>
+        Promise.all(
+          names.map((name) => NodeFSP.writeFile(NodePath.join(cwd, name), "header fixture")),
+        ),
+      );
+      const payload = JSON.stringify({
+        role: "assistant",
+        text: names.map((name) => `./${name}`).join(" "),
+      });
+      yield* sql`INSERT INTO orchestration_v2_projection_messages VALUES ('one','assistant','2026-10-06',${payload})`;
+      let active = 0;
+      let peak = 0;
+      const tracer = Tracer.make({
+        span(options) {
+          const span = new Tracer.NativeSpan(options);
+          if (options.name === "openMediaFile") {
+            peak = Math.max(peak, ++active);
+            const end = span.end.bind(span);
+            span.end = (...args) => {
+              active--;
+              end(...args);
+            };
+          }
+          return span;
+        },
+      });
+      const wall = yield* ArtifactWall.ArtifactWall;
+      const lists = yield* Effect.all([wall.list("one", "thread"), wall.list("one", "project")], {
+        concurrency: 2,
+      }).pipe(Effect.withTracer(tracer));
+      for (const list of lists) {
+        expect(list.filter((artifact) => artifact.kind === "image")).toHaveLength(names.length);
+      }
+      expect(peak).toBeGreaterThan(0);
+      expect(peak).toBeLessThanOrEqual(2);
     }).pipe(Effect.provide(layer)),
   );
 

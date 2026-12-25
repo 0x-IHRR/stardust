@@ -45,7 +45,7 @@ const buttonVariants = cva(
         annotation:
           "border-transparent bg-annotation text-white [:hover,[data-pressed]]:bg-annotation/90",
         "annotation-send":
-          "border-transparent bg-foreground text-background transition-[width] duration-400 ease-drawer motion-reduce:transition-none",
+          "border-transparent bg-foreground text-background transition-[width] duration-400 ease-standard motion-reduce:transition-none",
         default:
           "not-disabled:inset-shadow-[0_1px_--theme(--color-white/16%)] border-primary bg-primary text-primary-foreground shadow-primary/24 shadow-xs [:active,[data-pressed]]:inset-shadow-[0_1px_--theme(--color-black/8%)] [:disabled,:active,[data-pressed]]:shadow-none [:hover,[data-pressed]]:bg-primary/90",
         destructive:

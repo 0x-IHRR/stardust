@@ -59,3 +59,18 @@ it("hides unrelated commands and sessions from keyword results", () => {
     }),
   ).toEqual([]);
 });
+it("lists Bots matching the query above projects, by name or role", () => {
+  const r = buildSpotlightGroups({
+    query: "发版",
+    activeGroups: [],
+    projectItems: [item("proj")],
+    threadItems: [],
+    botItems: [
+      item("bot:release", { searchTerms: ["星尘发版官", "打包和发布星尘"] }),
+      item("bot:writer", { searchTerms: ["写作助手", "写公众号"] }),
+    ],
+  });
+  expect(r[0]?.value).toBe("bots");
+  expect(r[0]?.items.map((i) => i.value)).toEqual(["bot:release"]);
+  expect(r[1]?.value).toBe("projects-top");
+});

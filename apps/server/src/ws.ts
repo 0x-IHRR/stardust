@@ -1,4 +1,5 @@
 import { suggestSidebarCategories } from "./textGeneration/SidebarCategorySuggestions.ts";
+import { classifyTurnIntent } from "./textGeneration/TurnIntentClassification.ts";
 import * as DiskSpace from "./diskSpace.ts";
 import * as StorageManagement from "./storageManagement.ts";
 import * as StorageTidy from "./storageTidyService.ts";
@@ -66,6 +67,8 @@ import {
   OrchestrationV2SearchThreadError,
   OrchestrationGetTurnDiffError,
   ORCHESTRATION_V2_WS_METHODS,
+  OrgError,
+  ORG_WS_METHODS,
   ORCHESTRATION_PROTOCOL_QUERY_PARAM,
   CLIENT_CAPABILITIES_QUERY_PARAM,
   HTTP_USAGE_LIMIT_SOURCES_CAPABILITY,
@@ -138,6 +141,8 @@ import * as ThreadLaunchService from "./orchestration-v2/ThreadLaunchService.ts"
 import * as ThreadMessageIntake from "./orchestration-v2/ThreadMessageIntake.ts";
 import * as DocumentText from "./provider/DocumentText.ts";
 import * as ScheduledTasks from "./scheduledTasks/ScheduledTaskService.ts";
+import * as OrganizationStore from "./organization/OrganizationStore.ts";
+import * as OrganizationService from "./organization/OrganizationService.ts";
 import * as Workflows from "./workflows/Workflows.ts";
 import * as WorkflowRuntime from "./workflows/WorkflowRuntime.ts";
 import * as SecretRequests from "./secrets/SecretRequests.ts";
@@ -246,7 +251,7 @@ import * as ProjectEnrichmentService from "./project/ProjectEnrichmentService.ts
 import * as ProjectService from "./project/ProjectService.ts";
 import { threadWorkspaceRoot } from "./project/threadWorkspaceRoot.ts";
 import * as ManagedProjectFolders from "./project/ManagedProjectFolders.ts";
-import * as ScratchThreadPromotion from "./project/ScratchThreadPromotion.ts";
+import * as ThreadWorkspaceService from "./project/ThreadWorkspaceService.ts";
 import { mutateProjectWithClone } from "./project/ProjectMutation.ts";
 import * as ProjectCloneTracker from "./project/ProjectCloneTracker.ts";
 import * as RepositoryIdentityResolver from "./project/RepositoryIdentityResolver.ts";
@@ -1401,7 +1406,7 @@ export const layerWsRpc = (
       const projectStore = yield* ProjectStore.ProjectStoreV2;
       const projectService = yield* ProjectService.ProjectService;
       const managedFolders = yield* ManagedProjectFolders.ManagedProjectFolders;
-      const scratchThreadPromotion = yield* ScratchThreadPromotion.ScratchThreadPromotion;
+      const threadWorkspace = yield* ThreadWorkspaceService.ThreadWorkspaceService;
       const eventLoopMonitor = yield* EventLoopMonitor.EventLoopMonitor;
       const threadSearch = yield* ThreadSearch.ThreadSearch;
 
@@ -1413,6 +1418,8 @@ export const layerWsRpc = (
       const threadViewers = yield* ThreadViewers.ThreadViewers;
       const providerSessionManager = yield* ProviderSessionManager.ProviderSessionManagerV2;
       const scheduledTasks = yield* ScheduledTasks.ScheduledTaskService;
+      const organization = yield* OrganizationStore.OrganizationStore;
+      const org = yield* OrganizationService.OrganizationService;
       const workflows = yield* Workflows.Workflows;
       const workflowDefinitions = yield* WorkflowRuntime.WorkflowDefinitions;
       // The service's messages are built from its own attributes, so they are safe to send.
@@ -2336,6 +2343,49 @@ export const layerWsRpc = (
         [WS_METHODS.workflowsSaveDefinition]: (input) =>
           workflowDefinitions.save(input.name, input.source),
         [WS_METHODS.workflowsDeleteDefinition]: (input) => workflowDefinitions.remove(input.name),
+        [ORG_WS_METHODS.getSnapshot]: () => organization.getSnapshot,
+        [ORG_WS_METHODS.subscribe]: () => organization.subscribe,
+        [ORG_WS_METHODS.previewAssignment]: org.previewAssignment,
+        [ORG_WS_METHODS.dispatch]: org.dispatch,
+        [ORG_WS_METHODS.answerDecision]: org.answerDecision,
+        [ORG_WS_METHODS.deleteBot]: ({ botId, threadIds }) =>
+          organization.mutations.withPermit(
+            Effect.gen(function* () {
+              const state = yield* organization.read;
+              const ids = new Set(threadIds);
+              for (const duty of state.duties)
+                if (duty.botId === botId && duty.threadId) ids.add(duty.threadId);
+              for (const id of ids) {
+                const projection = yield* orchestrationEngine
+                  .getThreadProjection(ThreadId.make(id))
+                  .pipe(
+                    Effect.mapError(
+                      () =>
+                        new OrgError({
+                          reason: "invalid",
+                          message: "无法核实会话状态，暂不能删除。",
+                        }),
+                    ),
+                  );
+                if (
+                  projection.runs.some((run) =>
+                    ["preparing", "queued", "starting", "running", "waiting"].includes(run.status),
+                  )
+                )
+                  return yield* new OrgError({
+                    reason: "invalid",
+                    message: "助手还有正在运行的会话，请先等它结束或停止。",
+                  });
+              }
+              return yield* organization.deleteBot(botId);
+            }),
+          ),
+        [ORG_WS_METHODS.upsertBot]: ({ bot }) => organization.upsertBot(bot),
+        [ORG_WS_METHODS.setDutyActive]: org.setDutyActive,
+        [ORG_WS_METHODS.revokeDuty]: org.revokeDuty,
+        [ORG_WS_METHODS.convertWorkItem]: org.convertWorkItem,
+        [ORG_WS_METHODS.cancelWorkItem]: org.cancelWorkItem,
+        [ORG_WS_METHODS.importLegacyBots]: ({ bots }) => organization.importLegacyBots(bots),
         [WS_METHODS.scheduledTasksSubscribe]: (_input) =>
           scheduledTasks.subscribeList().pipe(Stream.map(withVisibleWebhookUrls)),
         [WS_METHODS.scheduledTasksUpsert]: (input) => scheduledTasks.upsert(input),
@@ -2816,6 +2866,12 @@ export const layerWsRpc = (
               suggestSidebarCategories(input, providers, providerInstances, usage),
             ),
           ),
+        [WS_METHODS.serverClassifyTurnIntent]: (input) =>
+          providerRegistry.getProviders.pipe(
+            Effect.flatMap((providers) =>
+              classifyTurnIntent(input, providers, providerInstances, usage),
+            ),
+          ),
         [WS_METHODS.serverListTextGeneratorModels]: (input) => textGenerators.listModels(input),
         [WS_METHODS.serverPrepareTriage]: (input) => triage.prepare(input),
         [WS_METHODS.serverSignalProcess]: (input) => processDiagnostics.signal(input),
@@ -3012,8 +3068,16 @@ export const layerWsRpc = (
                 (cause) => new OrchestrationDispatchCommandError({ message: cause.message, cause }),
               ),
             ),
+        [WS_METHODS.threadsMoveWorkspace]: (input) =>
+          threadWorkspace
+            .moveWorkspace(input)
+            .pipe(
+              Effect.mapError(
+                (cause) => new OrchestrationDispatchCommandError({ message: cause.message, cause }),
+              ),
+            ),
         [WS_METHODS.projectsCreateFromThread]: (input) =>
-          scratchThreadPromotion
+          threadWorkspace
             .promote(input)
             .pipe(
               Effect.mapError(
@@ -3751,6 +3815,8 @@ export const layer = Layer.unwrap(
     const peerThreadRelay = yield* PeerThreadRelay.PeerThreadRelay;
     const peerClientPairing = yield* PeerClientPairing.PeerClientPairing;
     const sql = yield* SqlClient.SqlClient;
+    const organization = yield* OrganizationStore.OrganizationStore;
+    const org = yield* OrganizationService.OrganizationService;
     return HttpRouter.add(
       "GET",
       "/ws",
@@ -3805,6 +3871,8 @@ export const layer = Layer.unwrap(
               Layer.provide(DefectReporter.layer),
               Layer.provide(AcpRegistrySessions.layer),
               Layer.provide(Layer.succeed(SqlClient.SqlClient, sql)),
+              Layer.provide(Layer.succeed(OrganizationStore.OrganizationStore, organization)),
+              Layer.provide(Layer.succeed(OrganizationService.OrganizationService, org)),
               // Installs outlive the connection that started them and lock across clients.
               Layer.provide(
                 Layer.succeed(

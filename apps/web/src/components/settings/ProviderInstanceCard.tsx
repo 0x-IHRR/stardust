@@ -1,13 +1,14 @@
 import { uiText } from "~/i18n";
 
-import { Spinner } from "~/components/ui/spinner";
+import { providerUpdatePhase } from "./providerUpdatePhase";
+import "./providerUpdatePhase.css";
 
 import {
   AlertTriangleIcon,
   ArrowDownIcon,
   ArrowUpIcon,
   CheckIcon,
-  ArrowUpCircleIcon,
+  ChevronDownIcon,
   CopyIcon,
   DownloadIcon,
   ExternalLinkIcon,
@@ -17,7 +18,7 @@ import {
   XIcon,
   LockIcon,
   LockOpenIcon,
-} from "lucide-react";
+} from "~/components/stardust-icons";
 import * as Arr from "effect/Array";
 import * as Result from "effect/Result";
 import { Fragment, useState, type ReactElement, type ReactNode } from "react";
@@ -825,11 +826,9 @@ export function ProviderInstanceCard({
   );
   const updateCommand = versionAdvisory?.updateCommand ?? null;
   const updateState = liveProvider?.updateState;
-  const updateProgress = isUpdating
-    ? ((updateState?.status === "queued" || updateState?.status === "running"
-        ? updateState.message
-        : null) ?? gt("Starting update"))
-    : null;
+  const updateProgress = isUpdating ? providerUpdatePhase(updateState) : null;
+  const progressDetail =
+    isUpdating && updateState?.status === "running" ? updateState.message : null;
   const updateProblem =
     !isUpdating && (updateState?.status === "failed" || updateState?.status === "unchanged")
       ? updateState.message
@@ -840,7 +839,7 @@ export function ProviderInstanceCard({
     compatibility !== undefined &&
     compatibility.status !== "supported" &&
     compatibility.status !== "unknown";
-  const VersionAdvisoryIcon = hasCompatibilityWarning ? AlertTriangleIcon : ArrowUpCircleIcon;
+  const VersionAdvisoryIcon = hasCompatibilityWarning ? AlertTriangleIcon : ChevronDownIcon;
   const onRunVersionAction = readOnly
     ? undefined
     : versionAdvisory?.targetVersion
@@ -1056,24 +1055,20 @@ export function ProviderInstanceCard({
                 variant="ghost-muted"
                 className={mode === "list" ? "pointer-events-auto relative shrink-0" : undefined}
                 aria-label={gt("{status}, view details", {
-                  status: updateProgress ? gt("Updating") : versionAdvisory.title,
+                  status: updateProgress ?? versionAdvisory.title,
                 })}
               >
-                {updateProgress ? (
-                  <Spinner tone="muted" {...(mode === "list" ? { size: "sm" as const } : {})} />
-                ) : (
-                  <VersionAdvisoryIcon
-                    className={cn(
-                      mode === "list" && "size-3.5",
-                      hasCompatibilityWarning && "text-warning",
-                    )}
-                  />
-                )}
+                <VersionAdvisoryIcon
+                  className={cn(
+                    mode === "list" && "size-3.5",
+                    hasCompatibilityWarning && "text-warning",
+                  )}
+                />
               </Button>
             }
           />
         }
-        label={updateProgress ? gt("Updating") : versionAdvisory.title}
+        label={updateProgress ?? versionAdvisory.title}
       />
       <PopoverPopup side="bottom" align="end" width="md" aria-label={versionAdvisory.title}>
         <div className="grid min-w-0 gap-3">
@@ -1090,23 +1085,20 @@ export function ProviderInstanceCard({
               {versionAdvisory.detail}
             </p>
           </div>
-          {onRunVersionAction ? (
+          {onRunVersionAction && !isUpdating ? (
             <Button
               type="button"
               size="xs"
               variant="outline"
               className="w-full"
-              disabled={isUpdating}
               onClick={onRunVersionAction}
             >
-              {isUpdating ? <Spinner /> : <DownloadIcon />}
-              {isUpdating
-                ? gt("Updating")
-                : versionAdvisory.targetVersion
-                  ? gt("Install {version}", {
-                      version: getProviderVersionLabel(versionAdvisory.targetVersion),
-                    })
-                  : gt("Update now")}
+              <DownloadIcon />
+              {versionAdvisory.targetVersion
+                ? gt("Install {version}", {
+                    version: getProviderVersionLabel(versionAdvisory.targetVersion),
+                  })
+                : gt("Update now")}
             </Button>
           ) : null}
           {updateProgress || updateProblem ? (
@@ -1120,7 +1112,13 @@ export function ProviderInstanceCard({
               {updateProgress ?? updateProblem}
             </p>
           ) : null}
-          {onRunVersionAction && updateCommand ? (
+          {progressDetail && progressDetail !== updateProgress ? (
+            <details className="text-xs text-muted-foreground [overflow-wrap:anywhere]">
+              <summary className="cursor-pointer">{uiText("Details")}</summary>
+              <p>{progressDetail}</p>
+            </details>
+          ) : null}
+          {onRunVersionAction && updateCommand && !isUpdating ? (
             <div className="flex items-center gap-2 text-3xs font-medium uppercase tracking-wider text-muted-foreground">
               <span aria-hidden className="h-px flex-1 bg-border" />
               <T>or, update manually using</T>
@@ -1207,7 +1205,27 @@ export function ProviderInstanceCard({
                   className="pointer-events-auto line-clamp-2 [overflow-wrap:anywhere]"
                 >
                   {updateProgress ? (
-                    gt("Updating · {progress}", { progress: updateProgress })
+                    <span
+                      key={updateProgress}
+                      data-provider-progress=""
+                      className="inline-flex items-center gap-1.5"
+                    >
+                      <svg
+                        aria-hidden
+                        width="14"
+                        height="14"
+                        viewBox="0 0 16 16"
+                        fill="none"
+                        stroke="currentColor"
+                        strokeWidth="1.6"
+                        strokeLinecap="round"
+                        strokeLinejoin="round"
+                      >
+                        <path d="M3 13.5h10" />
+                        <path data-rise="" d="M8 10.5V2.5M4.5 6 8 2.5 11.5 6" />
+                      </svg>
+                      {updateProgress}
+                    </span>
                   ) : (
                     <>
                       {summary.headline}
@@ -1217,21 +1235,20 @@ export function ProviderInstanceCard({
                 </span>
               </ProviderStatusDiagnostic>
             </span>
-            {versionAdvisory && (onRunVersionAction || updateCommand) ? (
+            {!isUpdating && versionAdvisory && (onRunVersionAction || updateCommand) ? (
               <span className="pointer-events-auto relative mt-1.5 flex flex-wrap items-center gap-1.5">
                 {onRunVersionAction ? (
                   <Button
                     type="button"
                     size="micro"
                     variant="outline"
-                    disabled={isUpdating}
                     onClick={(event) => {
                       event.stopPropagation();
                       onRunVersionAction();
                     }}
                   >
-                    {isUpdating ? <Spinner size="sm" /> : <DownloadIcon className="size-3" />}
-                    {isUpdating ? uiText("Updating") : uiText("Update")}
+                    <DownloadIcon className="size-3" />
+                    {uiText("Update")}
                   </Button>
                 ) : updateCommand ? (
                   <Button

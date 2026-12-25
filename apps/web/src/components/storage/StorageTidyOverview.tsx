@@ -1,5 +1,5 @@
 import type { StorageTidyState, StorageTidyVolume } from "@t3tools/contracts";
-import { CheckIcon, HardDriveIcon, ScanLineIcon, ShieldCheckIcon } from "lucide-react";
+import { CheckIcon, HardDriveIcon, ScanLineIcon, ShieldCheckIcon } from "~/components/stardust-icons";
 import { useId } from "react";
 
 import { useUiText } from "~/i18n/useUiText";

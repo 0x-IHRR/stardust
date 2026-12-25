@@ -18,12 +18,6 @@ import {
 describe("dialog initial focus", () => {
   it.each([
     { label: "generic", options: undefined, focused: "Cancel", confirmed: false },
-    {
-      label: "destructive opt-in",
-      options: { variant: "destructive", initialFocus: "confirm" },
-      focused: "Cancel",
-      confirmed: false,
-    },
     { label: "opt-in", options: { initialFocus: "confirm" }, focused: "Confirm", confirmed: true },
   ] as const)(
     "focuses $focused for a $label confirmation",
@@ -38,6 +32,33 @@ describe("dialog initial focus", () => {
       await expect.element(page.getByRole("button", { name: focused, exact: true })).toHaveFocus();
       await userEvent.keyboard("{Enter}");
       await expect(confirmation).resolves.toBe(confirmed);
+    },
+  );
+
+  it.each([undefined, "confirm"] as const)(
+    "gives a destructive confirmation no default key (initialFocus %s)",
+    async (initialFocus) => {
+      resetConfirmDialogForTests();
+      await using _screen = await render(<ConfirmDialogHost />);
+      let answered = false;
+      await act(() => {
+        void requestConfirmDialog("Delete the thread?", {
+          variant: "destructive",
+          confirmLabel: "Delete thread",
+          ...(initialFocus ? { initialFocus } : {}),
+        })?.then(() => {
+          answered = true;
+        });
+      });
+
+      await expect.element(page.getByRole("alertdialog")).toHaveFocus();
+      await expect
+        .element(page.getByRole("button", { name: "Delete thread", exact: true }))
+        .toBeVisible();
+      await userEvent.keyboard("{Enter}");
+      expect(answered).toBe(false);
+      await userEvent.keyboard("{Escape}");
+      await expect.poll(() => answered).toBe(true);
     },
   );
 

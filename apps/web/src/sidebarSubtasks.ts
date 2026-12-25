@@ -15,6 +15,7 @@ export function buildSubtaskTree<T extends SubtaskThread>(threads: readonly T[])
   const parentByKey = new Map<string, T>();
   // A corrupt/self/cyclic lineage must never hide a conversation.
   for (const thread of byKey.values()) {
+    if (thread.lineage.routedToProject) continue;
     if (thread.lineage.relationshipToParent !== "subagent" || !thread.lineage.parentThreadId)
       continue;
     const seen = new Set([subtaskThreadKey(thread)]);

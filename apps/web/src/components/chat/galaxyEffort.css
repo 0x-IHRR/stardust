@@ -1,65 +1,62 @@
+/*
+ * 推理 (DESIGN.md 推理条): a 168×24 capsule with 星宝 as the thumb. A deep-to-bright violet fill
+ * with two layers of drifting stars and a diagonal sheen about every 2.6s; on a level change 星宝
+ * springs to the stop and blinks. Only transform and opacity move (the unfilled rest of the track
+ * slides over the fill, so the fill itself never resizes); prefers-reduced-motion stops it all.
+ */
 .gx {
-  --gx-accent: #c9b8ff;
-  --gx-well: #21202d;
-  --gx-edge: #ece5ff22;
-  --gx-bloom: 156 119 255;
-  --gx-bloom-base: 0.17;
-  --gx-bloom-step: 0.035;
+  --gx-well: #eeedf3;
+  --gx-value: #5b4fd9;
+  --gx-spring: var(--motion-ease-pop);
   position: relative;
   user-select: none;
   -webkit-user-select: none;
   border-top: 0.5px solid var(--border);
-  padding: 9px 1px;
+  padding: 8px 2px;
 }
-.gx[data-mode="light"] {
-  --gx-accent: #6547bd;
-  --gx-well: #eae7f3;
-  --gx-edge: #55448529;
-  --gx-bloom: 108 75 192;
-  --gx-bloom-base: 0.1;
-  --gx-bloom-step: 0.017;
+.gx[data-mode="dark"] {
+  --gx-well: #2a2836;
+  --gx-value: #b9a8ff;
 }
 .gx-row {
-  height: 44px;
+  height: 32px;
   display: flex;
   align-items: center;
+  gap: 10px;
 }
 .gx-t,
 .gx-v {
   min-width: 0;
-  flex: 1 1 0;
   white-space: nowrap;
-  letter-spacing: 0.1px;
 }
 .gx-t {
   display: inline-flex;
   flex: 0 0 auto;
   align-items: center;
-  gap: 5px;
-  padding-right: 3px;
-  color: var(--muted-foreground);
-  font-size: 11.5px;
+  gap: 6px;
+  color: var(--foreground);
+  font-size: 13px;
   font-weight: 600;
 }
 .gx-ico {
-  width: 10px;
-  height: 10px;
-  opacity: 0.9;
+  width: 15px;
+  height: 15px;
+  color: var(--muted-foreground);
 }
 .gx-v {
-  color: var(--gx-accent);
+  flex: 1 1 0;
+  color: var(--gx-value);
   text-align: right;
-  font-size: 12px;
-  font-weight: 700;
+  font-size: 13px;
+  font-weight: 600;
 }
 .gx-stage {
-  --gx-pos: var(--gx-stop);
-  --gx-center: calc(var(--gx-inset) + (100% - 2 * var(--gx-inset)) * var(--gx-pos));
-  height: 44px;
+  --gx-at: var(--gx-pos, var(--gx-stop));
+  --gx-center: calc(var(--gx-inset) + (100cqw - 2 * var(--gx-inset)) * var(--gx-at));
   position: relative;
   flex: none;
-  width: var(--gx-tw, 58%);
-  min-width: 0;
+  width: 168px;
+  height: 24px;
   cursor: grab;
   touch-action: none;
   outline: none;
@@ -75,148 +72,204 @@
   box-shadow:
     0 0 0 2px var(--popover),
     0 0 0 3.5px var(--ring);
-  border-radius: 99px;
-}
-.gx-ch,
-.gx-fill {
-  position: absolute;
-  pointer-events: none;
-  height: 32px;
-  top: 6px;
-  left: 0;
   border-radius: 999px;
 }
+/* The capsule: the fill underneath, the unfilled rest sliding over it from the thumb rightwards. */
 .gx-ch {
-  right: 0;
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  isolation: isolate;
+  border-radius: 999px;
   background: var(--gx-well);
-  box-shadow:
-    inset 0 1.5px 3px #08041425,
-    inset 0 0 0 1px var(--gx-edge),
-    0 1px 0 #ffffff08;
+  pointer-events: none;
+}
+.gx-ch::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  box-shadow: inset 0 1px 2px rgb(0 0 0 / 0.07);
+  pointer-events: none;
 }
 .gx-fill {
-  width: clamp(
-    32px,
-    calc(var(--gx-center) + max(0px, (var(--gx-pos) - 0.75) * 4 * var(--gx-inset))),
-    100%
-  );
-  overflow: hidden;
-  background:
-    linear-gradient(180deg, #f5e6ff30, transparent 32%, transparent 63%, #39158436),
-    linear-gradient(104deg, #6a5af0 0%, #8056e8 40%, #a36aeb 75%, #c291f8 100%);
-  box-shadow:
-    inset 0 1px 0 #ffedff6b,
-    inset 0 -1px 0 #56359155,
-    0 2px 9px
-      rgb(var(--gx-bloom) / calc(var(--gx-bloom-base) + var(--gx-level) * var(--gx-bloom-step)));
-}
-.gx[data-mode="light"] .gx-fill {
-  background: linear-gradient(102deg, #b6a5ee, #d3b5f5 59%, #e7cdf8);
-  box-shadow:
-    inset 0 1px 0 #ffffff9c,
-    inset 0 -1px 0 #9e80c745,
-    0 2px 9px rgb(var(--gx-bloom) / calc(0.12 + var(--gx-level) * 0.02));
-}
-.gx-sky {
   position: absolute;
-  pointer-events: none;
+  inset: 0;
+  overflow: hidden;
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.25);
+}
+/* Deep to bright from the left end to the thumb, at any level: the gradient is scaled (a
+   transform) to end half a capsule past the thumb's centre, under 星宝. The stage is 168 wide. */
+.gx-fill::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(90deg, #3d1fa8 0%, #5a2fd6 45%, #8b5cf6 80%, #b794ff 100%);
+  transform-origin: left center;
+  transform: scaleX(calc((24 + 144 * var(--gx-at)) / 168));
+  transition: transform 520ms var(--gx-spring);
+}
+.gx-stage[data-dragging] .gx-fill::before {
+  transition-duration: 60ms;
+  transition-timing-function: linear;
+}
+.gx-rest {
+  position: absolute;
+  inset: 0;
+  background: var(--gx-well);
+  transform: translateX(var(--gx-center));
+  transition: transform 520ms var(--gx-spring);
+}
+.gx-stars {
+  position: absolute;
+  top: 0;
+  bottom: 0;
   left: 0;
-  top: 6px;
-  width: 100%;
-  height: 32px;
-  border-radius: 999px;
+  will-change: transform;
+}
+.gx-stars[data-layer="near"] {
+  width: 600px;
+  background:
+    radial-gradient(circle at 97px 6px, rgba(255, 255, 255, 0.84) 0 0.8px, transparent 2.2px),
+    radial-gradient(circle at 28px 13px, rgba(255, 255, 255, 0.96) 0 1px, transparent 1.6px),
+    radial-gradient(circle at 26px 11px, rgba(255, 255, 255, 0.66) 0 1.5px, transparent 1.6px),
+    radial-gradient(circle at 248px 5px, rgba(255, 255, 255, 0.65) 0 0.8px, transparent 2.2px),
+    radial-gradient(circle at 176px 4px, rgba(255, 255, 255, 0.65) 0 1px, transparent 1.9px),
+    radial-gradient(circle at 126px 13px, rgba(255, 255, 255, 0.81) 0 1px, transparent 1.6px),
+    radial-gradient(circle at 174px 15px, rgba(255, 255, 255, 0.72) 0 0.8px, transparent 2.2px),
+    radial-gradient(circle at 18px 7px, rgba(255, 255, 255, 0.86) 0 1.5px, transparent 1.9px),
+    radial-gradient(circle at 140px 20px, rgba(255, 255, 255, 0.71) 0 1px, transparent 1.6px),
+    radial-gradient(circle at 210px 7px, rgba(255, 255, 255, 0.81) 0 1.5px, transparent 1.9px),
+    radial-gradient(circle at 219px 8px, rgba(255, 255, 255, 0.99) 0 0.8px, transparent 2.2px),
+    radial-gradient(circle at 125px 17px, rgba(255, 255, 255, 0.62) 0 1.5px, transparent 1.9px),
+    radial-gradient(circle at 12px 15px, rgba(255, 255, 255, 0.89) 0 1.2px, transparent 1.9px),
+    radial-gradient(circle at 209px 14px, rgba(255, 255, 255, 0.81) 0 1.5px, transparent 1.6px),
+    radial-gradient(circle at 252px 20px, rgba(255, 255, 255, 0.76) 0 0.8px, transparent 1.6px),
+    radial-gradient(circle at 219px 9px, rgba(255, 255, 255, 0.81) 0 1.5px, transparent 1.9px),
+    radial-gradient(circle at 215px 19px, rgba(255, 255, 255, 0.71) 0 1.5px, transparent 1.9px),
+    radial-gradient(circle at 50px 5px, rgba(255, 255, 255, 0.58) 0 1.2px, transparent 1.6px),
+    radial-gradient(circle at 222px 10px, rgba(255, 255, 255, 0.96) 0 1.5px, transparent 1.6px),
+    radial-gradient(circle at 50px 10px, rgba(255, 255, 255, 0.68) 0 1px, transparent 1.9px),
+    radial-gradient(circle at 259px 8px, rgba(255, 255, 255, 0.74) 0 1.2px, transparent 2.2px),
+    radial-gradient(circle at 265px 20px, rgba(255, 255, 255, 0.62) 0 1px, transparent 1.6px),
+    radial-gradient(circle at 70px 7px, rgba(255, 255, 255, 0.77) 0 1px, transparent 1.9px),
+    radial-gradient(circle at 85px 6px, rgba(255, 255, 255, 0.79) 0 1.2px, transparent 1.6px),
+    radial-gradient(circle at 207px 12px, rgba(255, 255, 255, 0.83) 0 0.8px, transparent 1.9px),
+    radial-gradient(circle at 270px 17px, rgba(255, 255, 255, 0.94) 0 1.5px, transparent 1.9px);
+  background-size: 300px 24px;
+  animation: gx-drift-near 7s linear infinite;
+}
+.gx-stars[data-layer="far"] {
+  width: 400px;
+  opacity: 0.6;
+  background:
+    radial-gradient(circle at 80px 5px, rgba(255, 255, 255, 0.84) 0 0.8px, transparent 1.6px),
+    radial-gradient(circle at 13px 7px, rgba(255, 255, 255, 0.62) 0 1.2px, transparent 2.2px),
+    radial-gradient(circle at 11px 3px, rgba(255, 255, 255, 0.62) 0 0.8px, transparent 1.9px),
+    radial-gradient(circle at 123px 4px, rgba(255, 255, 255, 0.64) 0 1.5px, transparent 1.6px),
+    radial-gradient(circle at 127px 20px, rgba(255, 255, 255, 0.82) 0 1.5px, transparent 1.6px),
+    radial-gradient(circle at 23px 12px, rgba(255, 255, 255, 0.99) 0 1.5px, transparent 1.9px),
+    radial-gradient(circle at 62px 6px, rgba(255, 255, 255, 0.89) 0 1.2px, transparent 1.9px),
+    radial-gradient(circle at 166px 6px, rgba(255, 255, 255, 0.56) 0 1.2px, transparent 1.6px),
+    radial-gradient(circle at 138px 19px, rgba(255, 255, 255, 0.89) 0 1.2px, transparent 2.2px),
+    radial-gradient(circle at 173px 16px, rgba(255, 255, 255, 0.67) 0 1.2px, transparent 1.6px),
+    radial-gradient(circle at 71px 7px, rgba(255, 255, 255, 0.79) 0 1.2px, transparent 2.2px),
+    radial-gradient(circle at 45px 18px, rgba(255, 255, 255, 0.99) 0 1px, transparent 1.6px),
+    radial-gradient(circle at 164px 16px, rgba(255, 255, 255, 0.65) 0 1.5px, transparent 1.9px),
+    radial-gradient(circle at 146px 21px, rgba(255, 255, 255, 0.91) 0 1.5px, transparent 1.9px);
+  background-size: 200px 24px;
+  animation: gx-drift-far 11s linear infinite;
+}
+.gx-sheen {
+  position: absolute;
+  top: -10px;
+  bottom: -10px;
+  left: 0;
+  width: 70px;
+  background: linear-gradient(
+    100deg,
+    transparent,
+    rgb(255 255 255 / 0) 20%,
+    rgb(255 255 255 / 0.38) 50%,
+    rgb(255 255 255 / 0) 80%,
+    transparent
+  );
+  transform: translateX(-90px) skewX(-18deg);
+  animation: gx-sweep 2.6s cubic-bezier(0.45, 0, 0.25, 1) infinite;
 }
 .gx-thumb {
-  pointer-events: none;
   position: absolute;
-  left: var(--gx-center);
+  left: 0;
   top: 50%;
-  width: calc((26.24px + var(--gx-level) * 3.04px) * 524 / 504);
+  width: 30px;
   aspect-ratio: 524 / 492;
-  transform: translate(-50%, -50%);
-  transition: width 180ms ease-out;
+  pointer-events: none;
+  transform: translate(calc(var(--gx-center) - 50%), -50%);
+  transition: transform 520ms var(--gx-spring);
+}
+.gx-stage[data-dragging] :is(.gx-thumb, .gx-rest) {
+  transition-duration: 60ms;
+  transition-timing-function: linear;
 }
 .gx-mascot {
   --gx-cheek: #f47da9;
-  --gx-pupil: #443065;
+  --gx-pupil: #3b3cc4;
   --gx-catchlight: #fffaff;
   --gx-mouth: #57316e;
+  --stardust-accent: #e4deff;
   position: absolute;
   inset: 0;
-  color: #fffaff;
-  --stardust-accent: #d2befe;
-  filter: drop-shadow(0 1px 1px #40237e88) drop-shadow(0 0 4px #dcbdffb0);
-  animation: gx-float 3.2s ease-in-out infinite;
+  color: #ffffff;
+  filter: drop-shadow(0 0 6px rgb(150 120 255 / 0.7)) drop-shadow(0 1px 2px rgb(40 30 120 / 0.3));
 }
 .gx-star {
   position: relative;
-  transform: translateY(calc(var(--gx-squash, 0) * 10px))
-    scale(calc(1 + var(--gx-squash, 0)), calc(1 - var(--gx-squash, 0)));
-  transform-origin: 50% 80%;
   z-index: 1;
   display: block;
   width: 100%;
   height: 100%;
 }
-.gx-burst {
-  position: absolute;
-  inset: -4px -8px;
-  opacity: 0;
-  background:
-    radial-gradient(ellipse 3px 1px at 10% 30%, white, transparent),
-    radial-gradient(ellipse 1px 3px at 10% 30%, white, transparent),
-    radial-gradient(circle at 17% 76%, #efdcff 1px, transparent 1.5px),
-    radial-gradient(ellipse 3px 1px at 88% 23%, #fff, transparent),
-    radial-gradient(ellipse 1px 3px at 88% 23%, #fff, transparent),
-    radial-gradient(circle at 92% 65%, #efdcff 1px, transparent 1.5px);
-}
-@keyframes gx-float {
-  0%,
-  100% {
-    transform: translateY(0.5px) rotate(-2deg);
-  }
-  50% {
-    transform: translateY(-0.9px) rotate(2deg);
-  }
-}
 .gx [data-eye] {
-  transform-origin: 0 0;
+  transform-box: fill-box;
+  transform-origin: center;
 }
-.gx[data-mode="light"] [data-eye] > path:first-child {
-  stroke: #31204f;
-  stroke-width: max(0px, calc(8px * (1 - 4 * var(--gx-pos))));
-  stroke-linejoin: round;
+/* 星宝 speaks with its eyes only (mascot rules): no mouth, no blush on the thumb. */
+.gx :is([data-mouth], [data-cheeks]) {
+  display: none;
 }
-.gx[data-awake] [data-eye] {
-  animation: gx-blink 4.8s linear infinite;
+@keyframes gx-drift-near {
+  from {
+    transform: translateX(-300px);
+  }
+  to {
+    transform: translateX(0);
+  }
 }
-@keyframes gx-blink {
-  0%,
-  18%,
-  22%,
+@keyframes gx-drift-far {
+  from {
+    transform: translateX(-200px);
+  }
+  to {
+    transform: translateX(0);
+  }
+}
+@keyframes gx-sweep {
+  0% {
+    transform: translateX(-90px) skewX(-18deg);
+  }
+  70%,
   100% {
-    transform: scaleY(1);
+    transform: translateX(190px) skewX(-18deg);
   }
-  20% {
-    transform: scaleY(0.09);
-  }
-}
-.gx:not([data-awake]) .gx-mascot {
-  --gx-cheek: #f47da9;
-  --gx-pupil: #443065;
-  --gx-catchlight: #fffaff;
-  --gx-mouth: #57316e;
-  animation-play-state: paused;
 }
 @media (prefers-reduced-motion: reduce) {
   .gx *,
   .gx *::before,
-  .gx *::after,
-  .gx[data-awake] [data-eye] {
-    transition: none;
-    animation: none;
+  .gx *::after {
+    transition: none !important;
+    animation: none !important;
   }
-  .gx-burst {
-    display: none;
+  .gx-sheen {
+    opacity: 0;
   }
 }

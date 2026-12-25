@@ -10,7 +10,7 @@ import {
 import * as Option from "effect/Option";
 import { AsyncResult } from "effect/reactivity";
 import { msg, T, useGT, useMessages, Var } from "gt-react";
-import { ChevronRightIcon } from "lucide-react";
+import { ChevronRightIcon } from "~/components/stardust-icons";
 
 import { APP_VERSION } from "~/branding";
 import { environmentCatalog } from "~/connection/catalog";
@@ -122,7 +122,7 @@ export function ConnectionDiagnosisSummary({
           <ChevronRightIcon
             aria-hidden
             className={cn(
-              "size-3 transition-transform duration-150 motion-reduce:transition-none",
+              "size-3 transition-transform duration-(--motion-swap) motion-reduce:transition-none",
               expanded && "rotate-90",
             )}
           />

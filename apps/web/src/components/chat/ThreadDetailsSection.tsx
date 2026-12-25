@@ -20,6 +20,7 @@ export function ThreadDetailsSection({
   return (
     <section
       {...props}
+      data-thread-details-section=""
       aria-labelledby={showHeading ? headingId : undefined}
       aria-label={showHeading ? undefined : title}
       // A row can still render nothing (a fresh draft quiets Git actions), so an empty section
@@ -37,6 +38,7 @@ export function ThreadDetailsSection({
       >
         <h3
           id={headingId}
+          data-thread-details-label=""
           className="min-w-0 truncate text-2xs font-medium text-muted-foreground select-none"
         >
           {title}

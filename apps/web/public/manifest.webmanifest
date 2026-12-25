@@ -1,23 +1,13 @@
 {
   "id": "/",
-  "name": "Stardust",
-  "short_name": "Stardust",
+  "name": "星尘 Stardust",
+  "short_name": "星尘",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",
-  "background_color": "#161616",
-  "theme_color": "#161616",
+  "background_color": "#EDEEF2",
+  "theme_color": "#EDEEF2",
   "icons": [
-    {
-      "src": "/favicon-32x32.png",
-      "sizes": "32x32",
-      "type": "image/png"
-    },
-    {
-      "src": "/apple-touch-icon.png",
-      "sizes": "180x180",
-      "type": "image/png"
-    },
     {
       "src": "/icon-192x192.png",
       "sizes": "192x192",
@@ -29,6 +19,14 @@
       "sizes": "512x512",
       "type": "image/png",
       "purpose": "any"
+    },
+    {
+      "src": "/icon-maskable-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
     }
-  ]
+  ],
+  "description": "星尘 · 你的 AI 助手团队",
+  "lang": "zh-CN"
 }

@@ -6,7 +6,7 @@ import {
   ChevronsLeftRightEllipsisIcon,
   EllipsisIcon,
   RouteIcon,
-} from "lucide-react";
+} from "~/components/stardust-icons";
 import { useAtomValue } from "@effect/atom-react";
 import { useEffect, useEffectEvent, useState } from "react";
 import {
@@ -309,7 +309,7 @@ export function SavedBackendListRow({
             <ChevronRightIcon
               aria-hidden
               className={cn(
-                "size-3 shrink-0 transition-transform duration-150 motion-reduce:transition-none",
+                "size-3 shrink-0 transition-transform duration-(--motion-swap) motion-reduce:transition-none",
                 routesOpen && "rotate-90",
               )}
             />
@@ -328,7 +328,7 @@ export function SavedBackendListRow({
             <ChevronRightIcon
               aria-hidden
               className={cn(
-                "size-3 shrink-0 transition-transform duration-150 motion-reduce:transition-none",
+                "size-3 shrink-0 transition-transform duration-(--motion-swap) motion-reduce:transition-none",
                 permissionsOpen && "rotate-90",
               )}
             />

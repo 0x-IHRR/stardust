@@ -7,35 +7,21 @@ import {
 } from "@t3tools/contracts";
 import { createModelSelection } from "@t3tools/shared/model";
 import { collectLimitAccounts, limitPoolId, type LimitPool } from "@t3tools/shared/usageLimits";
-import { CornerUpLeftIcon, RotateCwIcon } from "lucide-react";
+import {
+  ChevronRightIcon,
+  CornerUpLeftIcon,
+  InfoIcon,
+  RotateCwIcon,
+} from "~/components/stardust-icons";
 import { useRef, useState } from "react";
 import { type ComposerThreadTarget, useComposerDraftStore } from "~/composerDraftStore";
 import { useUiText } from "~/i18n/useUiText";
 import { ProviderInstanceIcon } from "../chat/ProviderInstanceIcon";
 import { getAppModalReturnThreadTarget } from "../sidebar/mainAppLocation";
+import { UsageStar } from "./UsageChartMarkers";
 import { summarizeHealth, type PoolHealth } from "./limitsHealthModel";
 
 type LimitPresentations = Parameters<typeof collectLimitAccounts>[0];
-
-export interface CompassOrbitNode {
-  readonly pool: PoolHealth;
-  readonly cx: number;
-  readonly cy: number;
-  readonly color: string;
-}
-
-export interface CompassOrbitArc {
-  readonly poolId: string;
-  readonly radius: number;
-  readonly dashArray: string;
-  readonly rotate: number;
-  readonly color: string;
-}
-
-export interface CompassGeometry {
-  readonly arcs: readonly CompassOrbitArc[];
-  readonly nodes: readonly CompassOrbitNode[];
-}
 
 export interface CompassNextMessageResult {
   readonly applied: boolean;
@@ -49,85 +35,32 @@ function isAlertPool(entry: PoolHealth): boolean {
   );
 }
 
-function orbitColor(entry: PoolHealth): string {
-  if (isAlertPool(entry)) return "var(--bad)";
-  if (entry.lowest !== null) return "var(--ok)";
-  return "var(--fg-3)";
-}
+// Every monitored subscription gets a node; evenly space additional accounts on the same orbit.
+const ORBITS = [
+  { rx: 48, ry: 28, tilt: -18, angle: 0.21, color: "#8373e8" },
+  { rx: 71, ry: 42, tilt: 16, angle: 3.54, color: "#e48863" },
+  { rx: 93, ry: 52, tilt: -12, angle: 5.3, color: "#48a99e" },
+] as const;
 
-function pointOnCircle(radius: number, deg: number): { readonly cx: number; readonly cy: number } {
-  const rad = (deg * Math.PI) / 180;
-  return {
-    cx: Number((65 + radius * Math.cos(rad)).toFixed(1)),
-    cy: Number((65 + radius * Math.sin(rad)).toFixed(1)),
-  };
-}
-
-/**
- * Maps live pool health readings onto the 130×130 V9 stardust compass rings.
- * For 3 pools this reproduces V9's exact three-orbit layout (outer dashed r=54,
- * middle arc r=39, inner arc r=24) while scaling cleanly to any number of pools.
- */
-export function buildCompassGeometry(pools: readonly PoolHealth[]): CompassGeometry {
-  const ranked = pools.toSorted((a, b) => (b.lowest ?? -1) - (a.lowest ?? -1));
-  const arcs: CompassOrbitArc[] = [];
-  const nodes: CompassOrbitNode[] = [];
-
-  if (ranked.length === 0) return { arcs, nodes };
-
-  const addArcAndNode = (
-    entry: PoolHealth,
-    radius: number,
-    rotate: number,
-    nodeAngleDeg: number,
-    minDash: number,
-  ) => {
-    const color = orbitColor(entry);
-    const circumference = Math.round(2 * Math.PI * radius);
-    const pct = entry.lowest ?? 0;
-    const dash =
-      entry.lowest === null ? minDash : Math.max(minDash, Math.round((pct / 100) * circumference));
-    arcs.push({
-      poolId: entry.id,
-      radius,
-      dashArray: `${dash} ${circumference}`,
-      rotate,
-      color,
+export function buildCompassGeometry(pools: readonly PoolHealth[]) {
+  return ORBITS.map((orbit, index) => {
+    const entries = pools.filter((_, i) => i % ORBITS.length === index);
+    const nodes = entries.map((pool, i) => {
+      const angle = orbit.angle + (i * 2 * Math.PI) / entries.length;
+      const color =
+        pool.lowest === null
+          ? "var(--fg-3)"
+          : pool.driver === "codex"
+            ? ORBITS[0].color
+            : pool.driver === "claudeAgent"
+              ? ORBITS[1].color
+              : pool.driver === "grok"
+                ? ORBITS[2].color
+                : orbit.color;
+      return { pool, color, cx: orbit.rx * Math.cos(angle), cy: orbit.ry * Math.sin(angle) };
     });
-    const pt = pointOnCircle(radius, nodeAngleDeg);
-    nodes.push({ pool: entry, cx: pt.cx, cy: pt.cy, color });
-  };
-
-  if (ranked.length === 1) {
-    addArcAndNode(ranked[0]!, 39, -70, -24, 14);
-    return { arcs, nodes };
-  }
-
-  if (ranked.length === 2) {
-    addArcAndNode(ranked[0]!, 39, -70, -24, 14);
-    addArcAndNode(ranked[1]!, 24, 20, 12, 14);
-    return { arcs, nodes };
-  }
-
-  // 3+ pools: highest sits on the outer dashed ring, second on middle r=39, lowest on inner r=24.
-  const highest = ranked[0]!;
-  const middle = ranked[1]!;
-  const lowest = ranked[ranked.length - 1]!;
-  addArcAndNode(middle, 39, -70, -24, 14);
-  addArcAndNode(lowest, 24, 20, 12, 14);
-
-  const outerPt = pointOnCircle(54, -121.5);
-  nodes.push({ pool: highest, cx: outerPt.cx, cy: outerPt.cy, color: orbitColor(highest) });
-
-  const extraOuterAngles = [150, 210, 60, -55, 110, 255];
-  const extras = ranked.slice(2, -1);
-  extras.forEach((entry, index) => {
-    const angle = extraOuterAngles[index] ?? 90 + ((index + 1) / (extras.length + 1)) * 180;
-    const pt = pointOnCircle(54, angle);
-    nodes.push({ pool: entry, cx: pt.cx, cy: pt.cy, color: orbitColor(entry) });
+    return { ...orbit, nodes };
   });
-
-  return { arcs, nodes };
 }
 
 /** Returns the 1–2 most ample real pools with live readings for the compass back face. */
@@ -254,6 +187,7 @@ export function UsageLimitsCompass({
 }) {
   const text = useUiText();
   const [flipped, setFlipped] = useState(false);
+  const [showStatus, setShowStatus] = useState(false);
   const [queuedPoolId, setQueuedPoolId] = useState<string | null>(null);
   const outerRef = useRef<HTMLElement>(null);
   const tiltRef = useRef<HTMLDivElement>(null);
@@ -388,7 +322,17 @@ export function UsageLimitsCompass({
             <div data-lv9="vessel-sheen" aria-hidden="true" />
             <div data-lv9="vessel-content">
               <div data-lv9="v-head compass-head-front">
-                <span data-lv9="badge violet">{text("Stardust compass")}</span>
+                <span data-lv9="compass-heading">{text("Stardust compass")}</span>
+                <button
+                  type="button"
+                  data-lv9="compass-info"
+                  aria-label={text("Account status")}
+                  tabIndex={flipped ? -1 : 0}
+                  aria-expanded={showStatus}
+                  onClick={() => setShowStatus((prev) => !prev)}
+                >
+                  <InfoIcon size={14} aria-hidden />
+                </button>
                 <span data-lv9="sp" />
                 <button
                   type="button"
@@ -401,13 +345,13 @@ export function UsageLimitsCompass({
                   }}
                 >
                   <RotateCwIcon aria-hidden="true" />
-                  <span>{text("Switch backup")}</span>
+                  <span>{text("Flip to see suggestions")}</span>
                 </button>
               </div>
-              <div data-lv9="compass-stage">
+              <div data-lv9="compass-stage" data-status={showStatus || undefined}>
                 <svg
                   data-lv9="compass-svg"
-                  viewBox="0 0 130 130"
+                  viewBox="0 0 224 138"
                   role="img"
                   aria-label={text(
                     summary.total === 1
@@ -416,46 +360,62 @@ export function UsageLimitsCompass({
                     { count: summary.total },
                   )}
                 >
-                  <circle
-                    cx="65"
-                    cy="65"
-                    r="54"
-                    fill="none"
-                    stroke="var(--line)"
-                    strokeWidth="1"
-                    strokeDasharray="2 3"
-                  />
-                  {geometry.arcs.map((arc) => (
-                    <circle
-                      key={`arc-${arc.poolId}`}
-                      cx="65"
-                      cy="65"
-                      r={arc.radius}
-                      fill="none"
-                      stroke={arc.color}
-                      strokeWidth="2"
-                      strokeDasharray={arc.dashArray}
-                      transform={`rotate(${arc.rotate} 65 65)`}
-                    />
+                  <g fill="var(--violet)" opacity=".35">
+                    <circle cx="52" cy="30" r="1.7" />
+                    <circle cx="199" cy="89" r="1.5" />
+                    <circle cx="85" cy="124" r="1.4" />
+                    <circle cx="168" cy="28" r="1.5" />
+                    <path d="M40 87l1.4 4.6L46 93l-4.6 1.4L40 99l-1.4-4.6L34 93l4.6-1.4Z" />
+                    <path d="M124 11l1.1 3.9L129 16l-3.9 1L124 21l-1.2-4-3.8-1 3.8-1Z" />
+                  </g>
+                  {geometry.map((orbit) => (
+                    <g key={orbit.rx} transform={`translate(112 69) rotate(${orbit.tilt})`}>
+                      <ellipse
+                        rx={orbit.rx}
+                        ry={orbit.ry}
+                        stroke={orbit.nodes[0]?.color ?? "var(--fg-3)"}
+                        strokeWidth="1.35"
+                        strokeDasharray={orbit.nodes.length ? undefined : "4 4"}
+                        opacity=".4"
+                        fill="none"
+                      />
+                      {orbit.nodes.map((node) => (
+                        <g
+                          data-compass-node={node.pool.id}
+                          key={node.pool.id}
+                          transform={`translate(${node.cx} ${node.cy})`}
+                        >
+                          <title>
+                            {node.pool.label}
+                            {node.pool.lowest !== null ? ` ${Math.round(node.pool.lowest)}%` : ""}
+                          </title>
+                          <circle
+                            r="8.5"
+                            fill={node.color}
+                            fillOpacity=".13"
+                            stroke={isAlertPool(node.pool) ? "var(--warn)" : "none"}
+                          />
+                          <circle
+                            r="5.5"
+                            fill={node.color}
+                            stroke="var(--surface)"
+                            strokeWidth="1.5"
+                          />
+                        </g>
+                      ))}
+                    </g>
                   ))}
-                  <circle cx="65" cy="65" r="7" fill="var(--violet)" />
-                  {geometry.nodes.map((node) => (
-                    <circle
-                      key={`node-${node.pool.id}`}
-                      data-compass-node={node.pool.id}
-                      cx={node.cx}
-                      cy={node.cy}
-                      r="4.5"
-                      fill={node.color}
-                    >
-                      <title>
-                        {node.pool.label}
-                        {node.pool.lowest !== null ? ` ${Math.round(node.pool.lowest)}%` : ""}
-                      </title>
-                    </circle>
-                  ))}
+                  <UsageStar x={112} y={69} size={42} />
                 </svg>
-                <div data-lv9="compass-copy">
+                <div data-lv9="compass-copy" hidden={!showStatus}>
+                  <span className="sr-only">
+                    {text(
+                      summary.total === 1
+                        ? "Monitoring {count} compute orbit"
+                        : "Monitoring {count} compute orbits",
+                      { count: summary.total },
+                    )}
+                  </span>
                   <div data-lv9="compass-title">{headline}</div>
                   <div data-lv9="compass-desc">{descriptionNode}</div>
                   <div data-lv9="compass-badges">
@@ -486,17 +446,15 @@ export function UsageLimitsCompass({
                   </div>
                 </div>
               </div>
-              <div data-lv9="cap-foot">
-                <span>
-                  {text(
-                    summary.total === 1
-                      ? "Monitoring {count} compute orbit"
-                      : "Monitoring {count} compute orbits",
-                    { count: summary.total },
-                  )}
-                </span>
-                <span data-lv9="compass-foot-status">{text("Stardust routing ready")}</span>
-              </div>
+              <button
+                type="button"
+                data-lv9="compass-backups"
+                tabIndex={flipped ? -1 : 0}
+                onClick={() => setFlipped(true)}
+              >
+                {backups.length > 0 ? text("Switch backup") : text("Account status")}
+                <ChevronRightIcon size={13} aria-hidden />
+              </button>
             </div>
           </div>
 

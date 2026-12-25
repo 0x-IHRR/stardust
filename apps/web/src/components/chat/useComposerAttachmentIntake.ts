@@ -61,6 +61,7 @@ import {
   movedPreparingImageThread,
   removePreparingComposerImages,
 } from "./preparingComposerImages";
+import { uiText } from "../../i18n";
 
 /**
  * Takes files into the draft: validates and reserves slots, compresses images, inserts
@@ -437,7 +438,7 @@ export function useComposerAttachmentIntake(input: {
               "Remove this image from the message?\nIt is referenced in your text; removing it also removes every reference.",
             ),
           ),
-      { variant: "destructive" },
+      { variant: "destructive", confirmLabel: uiText("Remove") },
     );
     if (!confirmation) {
       removeComposerImageFromDraft(imageId);

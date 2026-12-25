@@ -99,7 +99,7 @@ export interface ClaudeTranscriptEntry {
 }
 
 export const stripTerminalEscapes = (text: string) =>
-  text.replace(/\x1b\[[0-9;?]*[ -/]*[@-~]|\x1b\][^\x07]*(\x07|\x1b\\)|\x1b[()][0-9A-B]/g, "");
+  text.replace(/\x1b\[[0-9:;<=>?]*[ -/]*[@-~]|\x1b\][^\x07]*(\x07|\x1b\\)|\x1b[()][0-9A-B]/g, "");
 
 /** What the footer shows for each mode Shift+Tab cycles through. */
 const PERMISSION_MODE_LABELS: ReadonlyArray<readonly [string, PermissionMode]> = [
@@ -136,15 +136,46 @@ export function permissionModeShown(output: string): PermissionMode | undefined 
   return shown?.mode;
 }
 
-/**
- * Key to press for a startup dialog (folder trust, bypass-permissions warning,
- * project MCP servers), or undefined when no dialog is open. Accepts the
- * folder trust and bypass confirmations and keeps the default otherwise.
- */
-export function startupDialogKey(screenTail: string): "down" | "enter" | undefined {
-  // Cursor moves render as gaps, so compare with whitespace removed.
+// A folder-trust prompt is not a permission grant. Detect both CLI footer
+// spellings before responding to other onboarding screens still in the buffer.
+export function needsFolderTrust(screenTail: string) {
   const flat = stripTerminalEscapes(screenTail).replace(/\s/g, "");
-  const confirmAt = flat.lastIndexOf("Entertoconfirm");
+  const footer = Math.max(flat.lastIndexOf("Entertoconfirm"), flat.lastIndexOf("entertoconfirm"));
+  if (footer < 0 || footer < flat.length - 200) return false;
+  const prior = flat.slice(0, footer).toLowerCase().lastIndexOf("entertoconfirm");
+  const tail = flat.slice(Math.max(prior + 1, footer - 200), footer);
+  return (
+    tail.includes("Yes,Itrustthisfolder") &&
+    tail.includes("No,exit") &&
+    tail.lastIndexOf("Yes,Itrustthisfolder") > tail.lastIndexOf("Yes,Iaccept")
+  );
+}
+
+// Claude repaints just the choices after an arrow, without repeating the footer.
+// Require the complete workspace prompt and the current selection, even after consent.
+export function workspaceTrustKey(screen: string, cwd: string): "down" | "enter" | undefined {
+  if (!needsFolderTrust(screen) || !cwd || /[\x00-\x1f\x7f]/u.test(cwd)) return undefined;
+  const plain = stripTerminalEscapes(screen)
+    .replace(/[\r\n]/g, "")
+    .replaceAll("Accessing workspace:", "Accessingworkspace:")
+    .replaceAll("Quick safety check:", "Quicksafetycheck:");
+  const scope = plain.slice(plain.lastIndexOf("Accessingworkspace:"));
+  if (!scope.startsWith("Accessingworkspace:" + cwd + "Quicksafetycheck:")) return undefined;
+  const current = scope
+    .replace(/\s/g, "")
+    .replace(/(?:Enter|enter)toconfirm·(?:Esc|esc)tocancel$/, "");
+  if (current.endsWith("❯No,exitYes,Itrustthisfolder")) return "down";
+  if (current.endsWith("No,exit❯Yes,Itrustthisfolder")) return "enter";
+  return undefined;
+}
+
+export function startupDialogKey(screenTail: string): "down" | "enter" | undefined {
+  if (needsFolderTrust(screenTail)) return undefined;
+  const flat = stripTerminalEscapes(screenTail).replace(/\s/g, "");
+  const confirmAt = Math.max(
+    flat.lastIndexOf("Entertoconfirm"),
+    flat.lastIndexOf("entertoconfirm"),
+  );
   if (confirmAt < 0 || confirmAt < flat.length - 200) {
     if (flat.slice(-600).includes("PressEntertocontinue")) return "enter";
     if (
@@ -156,10 +187,10 @@ export function startupDialogKey(screenTail: string): "down" | "enter" | undefin
       return "enter";
     return undefined;
   }
+  // A lower-case footer alone must never approve an unknown prompt.
+  if (flat.startsWith("entertoconfirm", confirmAt)) return undefined;
   // Read the options next to the latest footer. Older dialogs can remain in the PTY buffer.
-  const label = flat
-    .slice(0, confirmAt)
-    .match(/(Yes,I(?:trustthisfolder|accept))(?:❯?No,exit)?$/)?.[1];
+  const label = flat.slice(0, confirmAt).match(/(Yes,Iaccept)(?:❯?No,exit)?$/)?.[1];
   if (label !== undefined) {
     const selectedAt = flat.lastIndexOf("❯");
     return selectedAt >= 0 && flat.startsWith(`❯${label}`, selectedAt) ? "enter" : "down";
