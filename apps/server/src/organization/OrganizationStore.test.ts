@@ -1,3 +1,4 @@
+import * as Layer from "effect/Layer";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { expect, it } from "@effect/vitest";
 import * as Deferred from "effect/Deferred";
@@ -64,8 +65,11 @@ it.effect("publishes the current snapshot and persists updates and one-time impo
     expect(yield* fs.exists(path.join(config.stateDir, "organization.sqlite"))).toBe(true);
     expect(yield* fs.exists(config.dbPath)).toBe(false);
   }).pipe(
-    Effect.provide(ServerConfig.layerTest(process.cwd(), { prefix: "stardust-org-store-" })),
-    Effect.provide(NodeServices.layer),
+    Effect.provide(
+      ServerConfig.layerTest(process.cwd(), { prefix: "stardust-org-store-" }).pipe(
+        Layer.provideMerge(NodeServices.layer),
+      ),
+    ),
   ),
 );
 
@@ -85,7 +89,10 @@ it.effect("keeps a malformed organization file intact and returns a typed RPC fa
     expect(yield* fs.readFileString(orgPath)).toBe("Not a database fixture.");
     expect(yield* fs.exists(config.dbPath)).toBe(false);
   }).pipe(
-    Effect.provide(ServerConfig.layerTest(process.cwd(), { prefix: "stardust-org-corrupt-" })),
-    Effect.provide(NodeServices.layer),
+    Effect.provide(
+      ServerConfig.layerTest(process.cwd(), { prefix: "stardust-org-corrupt-" }).pipe(
+        Layer.provideMerge(NodeServices.layer),
+      ),
+    ),
   ),
 );

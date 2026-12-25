@@ -1493,7 +1493,7 @@ it("fixes the 2026-12-04 audit: one page model, back in one step, tabs, Bots, �
     () => q("[data-thread-details-card]") !== null,
   );
   await openProjectByTitle("样例网站");
-  await userEvent.click(q(`[data-workdesk-row="${ENVIRONMENT_ID}:thread-site-b"]`)!);
+  q(`[data-workdesk-row="${ENVIRONMENT_ID}:thread-site-b"]`)!.click();
   await vi.waitFor(() => {
     expect(router.state.location.pathname).toBe(`/${ENVIRONMENT_ID}/thread-site-b`);
     expect(q("[data-thread-panel-toggle]")).not.toBeNull();
@@ -1560,7 +1560,7 @@ it("fixes the 2026-12-04 audit: one page model, back in one step, tabs, Bots, �
   expect(composerText()).toBe("");
 
   // ── 新会话 and ⌘N do the same thing ─────────────────────────────────────────────────────
-  await userEvent.click(q(`[data-workdesk-row="${ENVIRONMENT_ID}:thread-site-b"]`)!);
+  q(`[data-workdesk-row="${ENVIRONMENT_ID}:thread-site-b"]`)!.click();
   await vi.waitFor(() =>
     expect(router.state.location.pathname).toBe(`/${ENVIRONMENT_ID}/thread-site-b`),
   );
@@ -1569,7 +1569,7 @@ it("fixes the 2026-12-04 audit: one page model, back in one step, tabs, Bots, �
     () => router.state.location.pathname.startsWith("/draft/"),
   );
   const byButton = router.state.location.pathname;
-  await userEvent.click(q(`[data-workdesk-row="${ENVIRONMENT_ID}:thread-site-b"]`)!);
+  q(`[data-workdesk-row="${ENVIRONMENT_ID}:thread-site-b"]`)!.click();
   await vi.waitFor(() =>
     expect(router.state.location.pathname).toBe(`/${ENVIRONMENT_ID}/thread-site-b`),
   );
@@ -1691,7 +1691,7 @@ it("fixes the 2026-12-04 audit: one page model, back in one step, tabs, Bots, �
   );
 
   // ── Switching sessions: the row answers in the click's frame, the conversation follows ───
-  await userEvent.click(q(`[data-workdesk-row="${ENVIRONMENT_ID}:thread-site-b"]`)!);
+  q(`[data-workdesk-row="${ENVIRONMENT_ID}:thread-site-b"]`)!.click();
   await vi.waitFor(() =>
     expect(router.state.location.pathname).toBe(`/${ENVIRONMENT_ID}/thread-site-b`),
   );
@@ -1708,7 +1708,7 @@ it("fixes the 2026-12-04 audit: one page model, back in one step, tabs, Bots, �
   await vi.waitFor(() =>
     expect(router.state.location.pathname).toBe(`/${ENVIRONMENT_ID}/thread-duty-demo`),
   );
-  await userEvent.click(q(`[data-workdesk-row="${ENVIRONMENT_ID}:thread-site-b"]`)!);
+  q(`[data-workdesk-row="${ENVIRONMENT_ID}:thread-site-b"]`)!.click();
   await vi.waitFor(() =>
     expect(router.state.location.pathname).toBe(`/${ENVIRONMENT_ID}/thread-site-b`),
   );

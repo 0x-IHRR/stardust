@@ -94,10 +94,13 @@ it.effect(
         const regularPrompt = yield* prepareTurn(ThreadId.make("ordinary-thread"), "Unaffiliated.");
         return { result, botPrompt, regularPrompt };
       }).pipe(
-        Effect.provide(Layer.merge(Org.layer, Prompts.layerForProvider)),
-        Effect.provide(Prompts.layer),
-        Effect.provide(services),
-        Effect.provide(layerSettings),
+        Effect.provide(
+          Layer.merge(Org.layer, Prompts.layerForProvider).pipe(
+            Layer.provideMerge(Prompts.layer),
+            Layer.provideMerge(services),
+            Layer.provideMerge(layerSettings),
+          ),
+        ),
       );
 
       expect(result.interpretedKind).toBe("duty");
@@ -217,7 +220,7 @@ it.effect("sends a valid decision to the Bot thread once and resumes its work it
       answer: { optionId: "verify" },
     });
     expect(snapshot.workItems[0]?.status).toBe("running");
-  }).pipe(Effect.provide(Store.layerMemory), Effect.provide(NodeServices.layer)),
+  }).pipe(Effect.provide(Store.layerMemory.pipe(Layer.provideMerge(NodeServices.layer)))),
 );
 
 it("does not schedule UI feedback, cancellation or questions", () => {

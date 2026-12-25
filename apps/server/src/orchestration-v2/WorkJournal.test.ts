@@ -1,3 +1,4 @@
+import * as Layer from "effect/Layer";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
 import * as DateTime from "effect/DateTime";
@@ -68,8 +69,11 @@ const withJournalDirectory = <E>(
     const path = yield* Path.Path;
     yield* run(path.join(stateDir, "journal"));
   }).pipe(
-    Effect.provide(ServerConfig.layerTest(process.cwd(), { prefix: "work-journal-test-" })),
-    Effect.provide(NodeServices.layer),
+    Effect.provide(
+      ServerConfig.layerTest(process.cwd(), { prefix: "work-journal-test-" }).pipe(
+        Layer.provideMerge(NodeServices.layer),
+      ),
+    ),
   );
 
 it.effect("deduplicates concurrent appends and a new writer, even in another month", () =>
