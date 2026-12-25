@@ -1,4 +1,5 @@
 "CFBundleDisplayName" = "星尘";
+"CFBundleName" = "星尘";
 "NSLocalNetworkUsageDescription" = "星尘会连接本地网络上的设备，以访问远程环境或执行终端和编程智能体发起的命令。";
 "NSCalendarsUsageDescription" = "你在星尘中运行的命令可能需要访问日历。";
 "NSCalendarsFullAccessUsageDescription" = "你在星尘中运行的命令可能需要读取和修改日历日程。";

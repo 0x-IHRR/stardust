@@ -30,6 +30,8 @@ english="$resources/en.lproj/InfoPlist.strings"
 plutil -create xml1 "$english"
 plutil -convert json -o - "$chinese" | jq -r 'keys[]' | while IFS= read -r key; do
   value="$(plutil -extract "$key" raw "$plist")"
+  # The menu bar uses CFBundleName. Localize it only: the base value locates the helpers and saved sign-ins.
+  if [[ "$key" == CFBundleName ]]; then value=Stardust; fi
   [[ "$value" == *Stardust* ]]
   plutil -insert "$key" -string "$value" "$english"
 done
