@@ -26,7 +26,7 @@ import * as Store from "./OrganizationStore.ts";
 const timestamp = "2026-12-04T07:30:00.000Z";
 
 it.effect(
-  "launches a classified duty immediately, prepends the local rules, and schedules Sonnet in the same thread",
+  "uses the available duty model immediately, prepends local rules, and schedules it in the same thread",
   () =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;
@@ -107,7 +107,7 @@ it.effect(
       expect(result.workItem.status).toBe("running");
       expect(result.duty?.nextWakeAt).toBe(timestamp);
       expect(launched[0]?.threadId).toBe(result.threadId);
-      expect(launched[0]?.modelSelection.model).toBe("claude-opus-5-5");
+      expect(launched[0]?.modelSelection.model).toBe("claude-sonnet-5-5");
       expect(launched[0]?.initialMessage?.text).toMatch(/^Synthetic fixture text\./);
       expect(launched[0]?.initialMessage?.text).toContain("长期职责：每天 07:30 检查工作进度");
       expect(launched[0]?.initialMessage?.text).toContain("org_report_round");
