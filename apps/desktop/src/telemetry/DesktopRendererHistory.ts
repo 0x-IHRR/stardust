@@ -1,3 +1,4 @@
+import { observeInteraction, type ProbeRecord } from "./interactionProbe.ts";
 import type * as Electron from "electron";
 import * as Cause from "effect/Cause";
 import * as Clock from "effect/Clock";
@@ -42,6 +43,7 @@ interface RendererRecord {
   readonly mainSessionStartedAtUnixMs: number;
   readonly timestampUnixMs: number;
   readonly event:
+    | "interaction"
     | "created"
     | "identified"
     | "dom-ready"
@@ -57,6 +59,13 @@ interface RendererRecord {
   readonly memory: RendererMemory | null;
   readonly reason?: Electron.RenderProcessGoneDetails["reason"];
   readonly exitCode?: number;
+  readonly probe?: ProbeRecord;
+  readonly gpu?: {
+    sampledAtUnixMs: number;
+    pid: number;
+    cpuPercent: number;
+    workingSetKiB: number;
+  } | null;
 }
 
 interface TrackedRenderer {
@@ -135,10 +144,12 @@ const make = Effect.fn("DesktopRendererHistory.make")(function* () {
     }
     return renderer.pid === null ? "unavailable" : "last-known";
   };
+  let gpu: RendererRecord["gpu"] = null;
   const record = (
     renderer: TrackedRenderer,
     event: RendererRecord["event"],
     details?: Electron.RenderProcessGoneDetails,
+    probe?: ProbeRecord,
   ): void => {
     const rendererPidSource = readPid(renderer);
     Queue.offerUnsafe(records, {
@@ -153,6 +164,7 @@ const make = Effect.fn("DesktopRendererHistory.make")(function* () {
       rendererPidSource,
       rendererCreationTimeMs: renderer.creationTimeMs,
       memory: renderer.memory,
+      ...(probe ? { probe, gpu: gpu ?? null } : {}),
       ...(details === undefined
         ? {}
         : {
@@ -211,6 +223,12 @@ const make = Effect.fn("DesktopRendererHistory.make")(function* () {
         active.delete(webContents.id);
         renderer.removeListeners();
       };
+      const detachProbe =
+        identity.surface === "main"
+          ? observeInteraction(webContents, (probe) =>
+              record(renderer, "interaction", undefined, probe),
+            )
+          : undefined;
       const renderer: TrackedRenderer = {
         webContents,
         identity: boundedIdentity,
@@ -219,6 +237,7 @@ const make = Effect.fn("DesktopRendererHistory.make")(function* () {
         memory: null,
         gone: false,
         removeListeners: () => {
+          detachProbe?.();
           webContents.removeListener("dom-ready", onDomReady);
           webContents.removeListener("devtools-opened", onDevToolsOpened);
           webContents.removeListener("render-process-gone", onGone);
@@ -243,6 +262,15 @@ const make = Effect.fn("DesktopRendererHistory.make")(function* () {
     Effect.sync(() => {
       if (!accepting) return;
       const sampledAtUnixMs = clock.currentTimeMillisUnsafe();
+      const graphics = metrics.find((metric) => metric.type === "GPU");
+      gpu = graphics
+        ? {
+            sampledAtUnixMs,
+            pid: graphics.pid,
+            cpuPercent: graphics.cpu.percentCPUUsage,
+            workingSetKiB: graphics.memory.workingSetSize,
+          }
+        : null;
       if (sampledAtUnixMs - lastSampledAtUnixMs < 30_000) return;
       lastSampledAtUnixMs = sampledAtUnixMs;
       const byPid = new Map(metrics.map((metric) => [metric.pid, metric]));

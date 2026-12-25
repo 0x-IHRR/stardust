@@ -14,6 +14,9 @@ import { contextBridge, ipcRenderer, webFrame, webUtils } from "electron";
 import * as IpcChannels from "./ipc/channels.ts";
 import { mergeLegacyLocalStorage } from "./legacyLocalStorageMerge.ts";
 import { createLocalBootstrapCache } from "./localBootstrapCache.ts";
+import { installInteractionProbe } from "./telemetry/interactionPreload.ts";
+
+if (process.isMainFrame) installInteractionProbe(ipcRenderer);
 const localBootstraps = createLocalBootstrapCache(() => {
   const result = ipcRenderer.sendSync(IpcChannels.GET_LOCAL_ENVIRONMENT_BOOTSTRAPS_CHANNEL);
   return Array.isArray(result) ? result : [];
