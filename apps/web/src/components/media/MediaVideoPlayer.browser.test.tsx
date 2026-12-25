@@ -75,6 +75,31 @@ describe("MediaVideoPlayer", () => {
     await expect.element(screen.getByLabelText("clip")).toHaveAttribute("preload", "metadata");
   });
 
+  it("pauses only muted playback outside the viewport", async () => {
+    class OutsideObserver extends HiddenIntersectionObserver {
+      constructor(private readonly callback: IntersectionObserverCallback) {
+        super();
+      }
+      override observe(target?: Element) {
+        if (target)
+          this.callback(
+            [{ target, isIntersecting: false } as IntersectionObserverEntry],
+            this as unknown as IntersectionObserver,
+          );
+      }
+    }
+    using _observer = stubGlobal("IntersectionObserver", OutsideObserver);
+    await using screen = await render(<MediaVideoPlayer src="/asset/clip.mp4" label="clip" />);
+    const video = screen.getByLabelText("clip").element() as HTMLVideoElement;
+    using pause = vi.spyOn(video, "pause").mockImplementation(() => {});
+    using _paused = vi.spyOn(video, "paused", "get").mockReturnValue(false);
+    video.dispatchEvent(new Event("volumechange"));
+    expect(pause).not.toHaveBeenCalled();
+    video.muted = true;
+    video.dispatchEvent(new Event("volumechange"));
+    expect(pause).toHaveBeenCalled();
+  });
+
   it("keeps a playing video playing when the player rerenders", async () => {
     using _observer = stubGlobal("IntersectionObserver", HiddenIntersectionObserver);
     await using screen = await render(

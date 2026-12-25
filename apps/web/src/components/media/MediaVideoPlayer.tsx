@@ -77,17 +77,32 @@ export function MediaVideoPlayer({
 
   // Retry and failure remount the element, so its listeners live and die with it.
   const attachVideo = (video: HTMLVideoElement) => {
+    let outside = false;
     const pauseWhenHidden = () => {
       // Native fullscreen can hide the inline page while this video is still visible.
       const fullscreen =
         document.fullscreenElement?.contains(video) ||
         ("webkitDisplayingFullscreen" in video && video.webkitDisplayingFullscreen === true);
-      if (document.hidden && !fullscreen) video.pause();
+      if (fullscreen || document.pictureInPictureElement === video) return;
+      if (document.hidden || (outside && video.muted && !video.paused)) video.pause();
     };
+    // Keep audible playback intact. Only a fully offscreen muted player
+    // should stop decoding. Never resume playback without a user gesture.
+    const unobserve = observeIntersection(video, (entry) => {
+      outside = !entry.isIntersecting;
+      if (outside) pauseWhenHidden();
+    });
+    video.addEventListener("volumechange", pauseWhenHidden);
+    video.addEventListener("play", pauseWhenHidden);
+    video.addEventListener("leavepictureinpicture", pauseWhenHidden);
     document.addEventListener("visibilitychange", pauseWhenHidden);
     document.addEventListener("fullscreenchange", pauseWhenHidden);
     video.addEventListener("webkitendfullscreen", pauseWhenHidden);
     return () => {
+      unobserve();
+      video.removeEventListener("volumechange", pauseWhenHidden);
+      video.removeEventListener("play", pauseWhenHidden);
+      video.removeEventListener("leavepictureinpicture", pauseWhenHidden);
       document.removeEventListener("visibilitychange", pauseWhenHidden);
       document.removeEventListener("fullscreenchange", pauseWhenHidden);
       video.removeEventListener("webkitendfullscreen", pauseWhenHidden);

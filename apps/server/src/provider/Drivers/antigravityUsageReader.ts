@@ -5,7 +5,6 @@ import { pipe } from "effect/Function";
 import type { UsageRecord } from "@t3tools/provider-core/server/usage";
 import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
 import * as Effect from "effect/Effect";
-import * as Exit from "effect/Exit";
 import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
@@ -513,7 +512,7 @@ export const readAntigravityUsage = Effect.fn("readAntigravityUsage")(function* 
     }
   };
   const visited = new Set<string>();
-  const readFile = Effect.fn("readAntigravityUsage.readFile")(function* (path: string) {
+  const readFile = Effect.fnUntraced(function* (path: string) {
     const canonical = yield* fileSystem.realPath(path);
     if (visited.has(canonical)) return null;
     visited.add(canonical);
@@ -539,29 +538,24 @@ export const readAntigravityUsage = Effect.fn("readAntigravityUsage")(function* 
     directory: string,
     root: string,
   ): Effect.fn.Return<void> {
-    const names = yield* fileSystem.readDirectory(directory).pipe(
-      Effect.catchTags({
-        PlatformError: (cause) => {
-          if (cause.reason._tag !== "NotFound") errors.push(directory);
-          return Effect.succeed(null);
-        },
+    // Directory entries already carry the type. Avoid probing every regular file
+    // with a failing readlink and a redundant stat. Never follow child symlinks.
+    const entries = yield* Effect.tryPromise({
+      try: () => NodeFSP.readdir(directory, { withFileTypes: true }),
+      catch: (cause) => new AntigravityDatabaseDecodeError({ path: directory, cause }),
+    }).pipe(
+      Effect.catch((cause) => {
+        if ((cause.cause as NodeJS.ErrnoException)?.code !== "ENOENT") errors.push(directory);
+        return Effect.succeed(null);
       }),
     );
-    if (names === null) return;
-    names.sort((a, b) => a.localeCompare(b));
-    for (const name of names) {
-      const path = pathService.join(directory, name);
-      // Like a directory listing's entry types: symlinks are neither files nor directories.
-      const isLink = Exit.isSuccess(yield* Effect.exit(fileSystem.readLink(path)));
-      const type = isLink
-        ? "SymbolicLink"
-        : yield* fileSystem.stat(path).pipe(
-            Effect.map((info) => info.type),
-            Effect.orElseSucceed(() => null),
-          );
-      if (type === "Directory") {
+    if (entries === null) return;
+    entries.sort((a, b) => a.name.localeCompare(b.name));
+    for (const entry of entries) {
+      const path = pathService.join(directory, entry.name);
+      if (entry.isDirectory()) {
         yield* walk(path, root);
-      } else if ((type === "File" || type === null) && name.endsWith(".db")) {
+      } else if (entry.isFile() && entry.name.endsWith(".db")) {
         const data = yield* readFile(path).pipe(
           Effect.catch(() => {
             errors.push(path);

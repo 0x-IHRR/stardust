@@ -72,6 +72,30 @@ const records = (result: Effect.Success<ReturnType<typeof readAntigravityUsage>>
   result.files.flatMap((file) => file.records);
 
 describe("readAntigravityUsage", () => {
+  it.effect("skips links and prunes removed databases across nested scans", () =>
+    Effect.gen(function* () {
+      const dir = yield* tempDir;
+      const path = yield* Path.Path;
+      const fs = yield* FileSystem.FileSystem;
+      const nested = path.join(dir, "nested");
+      yield* fs.makeDirectory(nested);
+      const db = path.join(nested, "a.db");
+      yield* seedDatabase(db, createTables);
+      if (path.sep === "/") {
+        yield* fs.symlink(dir, path.join(nested, "cycle"));
+        yield* fs.symlink(path.join(dir, "missing"), path.join(dir, "dangling.db"));
+      }
+      const cache = makeAntigravityUsageCache();
+      const result = yield* readAntigravityUsage([dir, nested], 0, cache);
+      assert.deepStrictEqual(result.errors, []);
+      assert.strictEqual(result.files.length, 1);
+      assert.strictEqual(cache.size, 1);
+      yield* fs.remove(db);
+      yield* readAntigravityUsage(dir, 0, cache);
+      assert.strictEqual(cache.size, 0);
+    }).pipe(Effect.provide(NodeServices.layer)),
+  );
+
   it.effect("learns numeric models from offline metadata and refreshes cached resolutions", () =>
     Effect.gen(function* () {
       const path = yield* Path.Path;
