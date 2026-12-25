@@ -236,17 +236,24 @@ function SidebarBrandMark({
 function SidebarUtilityItem({
   icon,
   label,
+  pressed,
   onClick,
 }: {
   icon: ReactNode;
   label: string;
+  pressed?: boolean;
   onClick: () => void;
 }) {
   return (
     <SidebarMenuItem className="shrink-0">
       <SharedTooltipTrigger
         render={
-          <SidebarMenuButton aria-label={label} onClick={onClick} size="icon">
+          <SidebarMenuButton
+            aria-label={label}
+            aria-pressed={pressed}
+            onClick={onClick}
+            size="icon"
+          >
             {icon}
           </SidebarMenuButton>
         }
@@ -352,8 +359,11 @@ const SidebarUtilityMenu = memo(function SidebarUtilityMenu({
               />
             }
             label={
-              workbenchMode === "orca" ? "切回原版星尘侧栏" : "切换 Orca + BOT 指挥台侧栏（实验版）"
+              workbenchMode === "orca"
+                ? gt("Turn off assistant mode")
+                : gt("Turn on assistant mode")
             }
+            pressed={workbenchMode === "orca"}
             onClick={() => {
               // Entering the workbench opens the chief's conversation (or the last session),
               // never 今日简报 stacked over an empty draft.

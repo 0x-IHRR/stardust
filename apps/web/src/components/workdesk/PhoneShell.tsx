@@ -7,8 +7,8 @@ import {
   Ellipsis,
   MessageSquare,
   Plus,
-  Users,
 } from "lucide-react";
+import { BotIcon } from "~/components/stardust-icons";
 import { scopeProjectRef } from "@t3tools/client-runtime/environment";
 import { useThreadRouteRef } from "~/hooks/useThreadRouteTarget";
 import { useHandleNewThread } from "~/hooks/useHandleNewThread";
@@ -43,7 +43,7 @@ import "./phoneShell.css";
 
 const tabs = [
   ["chat", "对话", MessageSquare],
-  ["assistants", "助手", Users],
+  ["assistants", "助手", BotIcon],
   ["todo", "待办", CircleCheck],
 ] as const;
 type Tab = (typeof tabs)[number][0];

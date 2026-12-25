@@ -8,6 +8,7 @@ import { useLegacySidebarEnabled } from "../hooks/useSettings";
 import { getThreadSortTimestamp } from "@t3tools/client-runtime/state/thread-sort";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { msg, T, useGT, useMessages, Var } from "gt-react";
+import { useWorkbenchMode } from "../workbenchMode";
 import { m, type MessageResolver } from "../i18n/messages";
 import { ThreadContextDragGhost } from "./chat/ThreadContextDragGhost";
 import { uiText } from "~/i18n";
@@ -553,7 +554,8 @@ function OpenCommandPaletteDialog(props: {
   // Bots are found by name and role, the same as the sidebar's old inline search did.
   const orgBots = useOrgSnapshot().snapshot.bots;
   const openBotThread = useOpenBotThread();
-  const botItems: CommandPaletteActionItem[] = orgBots.map((bot) => {
+  const assistantMode = useWorkbenchMode((state) => state.mode === "orca");
+  const botItems: CommandPaletteActionItem[] = (assistantMode ? orgBots : []).map((bot) => {
     const role = bot.role.trim().split("\n")[0] ?? "";
     return {
       kind: "action",

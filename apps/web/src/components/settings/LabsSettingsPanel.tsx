@@ -10,8 +10,6 @@ import {
 import { T, useGT, useMessages } from "gt-react";
 
 import { hasCloudPublicConfig } from "~/cloud/publicConfig";
-import { useWorkbenchMode } from "~/workbenchMode";
-import { useOrcaBotStore } from "../orcaSidebar/orcaBotStore";
 import { useT3ConnectAuthPrompt } from "../clerk/useT3ConnectAuthPrompt";
 import { Button } from "../ui/button";
 import { NumberField, NumberFieldGroup, NumberFieldInput } from "../ui/number-field";
@@ -40,7 +38,6 @@ export function LabsSettingsPanel() {
   return (
     <SettingsPageContainer>
       <SettingsSection id="beta" title={gt("Beta")}>
-        <OrcaBotSidebarRow />
         <BoringSidebarRow />
         {/* Clerk is only mounted when this build has T3 Connect. */}
         {hasCloudPublicConfig() ? <GuestLinksRowWithSignIn /> : <GuestLinksRow />}
@@ -53,30 +50,6 @@ export function LabsSettingsPanel() {
         <AgentFeedbackRow />
       </SettingsSection>
     </SettingsPageContainer>
-  );
-}
-
-function OrcaBotSidebarRow() {
-  const workbenchMode = useWorkbenchMode((state) => state.mode);
-  const setWorkbenchMode = useWorkbenchMode((state) => state.setMode);
-  const setOrcaPanel = useOrcaBotStore((state) => state.setActivePanel);
-  const enabled = workbenchMode === "orca";
-  return (
-    <SettingsRow
-      title="Orca + BOT 指挥台侧边栏（实验版）"
-      devicePreference
-      description="保留原版侧边栏的同时，切换为顶部「待我处理 / 任务总览 / 定时触发」+ 常驻 BOT 军团工单树。关闭即立刻切回原版，零数据改动。"
-      control={
-        <Switch
-          checked={enabled}
-          onCheckedChange={(checked) => {
-            setOrcaPanel(null);
-            setWorkbenchMode(checked ? "orca" : "custom");
-          }}
-          aria-label="Orca + BOT 指挥台侧边栏"
-        />
-      }
-    />
   );
 }
 

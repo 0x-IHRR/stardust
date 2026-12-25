@@ -13617,5 +13617,11 @@
   "9ed416604a3e6a5f": "O histórico da conversa é mantido. Os arquivos ficam na pasta atual.",
   "6837963e9a802a65": "Pasta atual",
   "cf13d3cec58613fb": "Nenhum projeto",
-  "dbdefddd97dbdbac": "Mover thread"
+  "dbdefddd97dbdbac": "Mover thread",
+  "61544cda1cb275e3": "Assistentes",
+  "5aa0bdc9ee48896b": "Modo assistente",
+  "9d7651c4cfa133b9": "Desativado: conversas clássicas. Ativado: os assistentes distribuem o trabalho e acompanham para você.",
+  "386df12b36852d98": "Ativar o modo assistente",
+  "2987161d09cb761f": "Desativar o modo assistente",
+  "2ef35d8c73bd348a": "assistente bot barra lateral clássica conversas delegar"
 }

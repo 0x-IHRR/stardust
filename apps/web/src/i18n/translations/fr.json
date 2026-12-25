@@ -13617,5 +13617,11 @@
   "9ed416604a3e6a5f": "L’historique de la conversation est conservé. Les fichiers restent dans leur dossier actuel.",
   "6837963e9a802a65": "Dossier actuel",
   "cf13d3cec58613fb": "Aucun projet",
-  "dbdefddd97dbdbac": "Déplacer le fil"
+  "dbdefddd97dbdbac": "Déplacer le fil",
+  "61544cda1cb275e3": "Assistants",
+  "5aa0bdc9ee48896b": "Mode assistant",
+  "9d7651c4cfa133b9": "Désactivé : conversations classiques. Activé : les assistants répartissent le travail et assurent le suivi pour vous.",
+  "386df12b36852d98": "Activer le mode assistant",
+  "2987161d09cb761f": "Désactiver le mode assistant",
+  "2ef35d8c73bd348a": "assistant bot barre latérale classique conversations déléguer"
 }

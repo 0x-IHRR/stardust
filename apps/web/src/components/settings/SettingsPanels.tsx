@@ -101,6 +101,8 @@ import { AdvancedSettings } from "./AdvancedSettings";
 import { PullRequestLinksOpenInAppSetting } from "./IntegrationsSettings";
 import { StorageCleanupSections } from "./StorageSettings";
 import { uiText } from "../../i18n";
+import { useWorkbenchMode } from "../../workbenchMode";
+import { useOrcaBotStore } from "../orcaSidebar/orcaBotStore";
 
 const RESPONSE_STREAMING_MODE_LABELS: Record<ResponseStreamingMode, string> = {
   turn: msg("Wait for the full response"),
@@ -503,6 +505,33 @@ function AutoSettleDaysInput({
   );
 }
 
+function AssistantModeRow() {
+  const gt = useGT();
+  const setting = useSearchableSetting();
+  const enabled = useWorkbenchMode((state) => state.mode === "orca");
+  const setMode = useWorkbenchMode((state) => state.setMode);
+  const setActivePanel = useOrcaBotStore((state) => state.setActivePanel);
+  return (
+    <SettingsRow
+      {...setting("assistant-mode")}
+      devicePreference
+      description={gt(
+        "Off: classic conversations. On: assistants hand out work and follow up for you.",
+      )}
+      control={
+        <Switch
+          checked={enabled}
+          onCheckedChange={(checked) => {
+            setActivePanel(null);
+            setMode(checked ? "orca" : "custom");
+          }}
+          aria-label={gt("Assistant mode")}
+        />
+      }
+    />
+  );
+}
+
 export function GeneralSettingsPanel() {
   const gt = useGT();
   const m = useMessages();
@@ -518,6 +547,10 @@ export function GeneralSettingsPanel() {
 
   return (
     <SettingsPageContainer>
+      <SettingsSection id="assistants" title={gt("Assistants")}>
+        <AssistantModeRow />
+      </SettingsSection>
+
       <SettingsSection id="notifications" title={gt("Notifications")}>
         <NotificationSettings />
         <SettingsRow

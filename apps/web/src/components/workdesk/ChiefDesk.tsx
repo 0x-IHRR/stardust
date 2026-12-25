@@ -25,10 +25,10 @@ import {
   PenLine,
   Plus,
   ShieldCheck,
-  Users,
   X,
   AlertCircle,
 } from "lucide-react";
+import { BotIcon } from "~/components/stardust-icons";
 import { useProjects } from "../../state/entities";
 import { usePrimaryEnvironmentId } from "../../state/environments";
 import { useOrgSnapshot } from "../../state/organization";
@@ -86,7 +86,7 @@ const greeting = () => {
         : uiText("Good evening");
 };
 function Face({ bot }: { bot: OrgBot | undefined }) {
-  return bot ? <SidebarAssistantAvatar bot={bot} size={28} /> : <Users />;
+  return bot ? <SidebarAssistantAvatar bot={bot} size={28} /> : <BotIcon />;
 }
 
 export function ChiefDesk({ panel }: { panel: Desk }) {
@@ -861,7 +861,7 @@ export function ChiefDesk({ panel }: { panel: Desk }) {
               aria-label={uiText("Assistants and team")}
               onClick={() => switchPanel({ kind: "team" })}
             >
-              <Users />
+              <BotIcon />
             </button>
           </>
         )}

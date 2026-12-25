@@ -269,7 +269,8 @@ export const ChatHeader = memo(function ChatHeader({
           ariaLabel={gt("Thread breadcrumb")}
           className="flex-1 overflow-clip [overflow-clip-margin:2px]"
         >
-          {parentThreadLink?.subtaskNavigation ? null : orgThread.context &&
+          {parentThreadLink?.subtaskNavigation ? null : workbench &&
+            orgThread.context &&
             !(workdesk && activeProject) ? (
             <>
               <WorkspaceBreadcrumbItem className="shrink">
@@ -425,7 +426,7 @@ export const ChatHeader = memo(function ChatHeader({
                 <WorkspaceBreadcrumbText>{localizedThreadTitle}</WorkspaceBreadcrumbText>
               </SharedTooltipTrigger>
             )}
-            {renamingTitle === null && orgThread.context ? (
+            {renamingTitle === null && workbench && orgThread.context ? (
               <OrgThreadPill context={orgThread.context} />
             ) : null}
             {renamingTitle === null && workdesk && isServerThread ? (

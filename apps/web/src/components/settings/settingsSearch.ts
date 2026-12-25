@@ -293,6 +293,12 @@ export const SETTINGS_SEARCH_ITEMS = [
     ],
   },
   {
+    id: "assistant-mode",
+    title: msg("Assistant mode"),
+    to: "/settings/general",
+    searchTerms: [msg("assistant bot classic sidebar conversations delegate")],
+  },
+  {
     id: "storage-tidy",
     macOnly: true,
     title: msg("Storage & cleanup"),

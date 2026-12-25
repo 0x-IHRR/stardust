@@ -28,6 +28,7 @@ import { Atom } from "effect/reactivity";
 import { useLocation, useNavigate, useRouter } from "@tanstack/react-router";
 import {
   ArchiveIcon,
+  BotIcon,
   ChartNoAxesColumnIcon,
   ChevronRightIcon,
   FilterIcon,
@@ -37,8 +38,6 @@ import {
   FolderIcon,
   LayoutDashboardIcon,
   LayoutGridIcon,
-  UsersIcon,
-  PanelLeftIcon,
   PlusIcon,
   SearchIcon,
   SettingsIcon,
@@ -1311,7 +1310,7 @@ export function WorkdeskSidebar(_props: { readonly routeReveal: SidebarRouteReve
                         aria-pressed={activePanel?.kind === "team"}
                         onClick={() => openPanel({ kind: "team" })}
                       >
-                        <UsersIcon {...MENU_ICON} />
+                        <BotIcon {...MENU_ICON} />
                       </button>
                     }
                   />
@@ -1581,14 +1580,14 @@ export function WorkdeskSidebar(_props: { readonly routeReveal: SidebarRouteReve
                 {uiText("Settings")}
               </MenuRow>
               <MenuRow
-                icon={<PanelLeftIcon {...MENU_ICON} />}
+                icon={<BotIcon {...MENU_ICON} />}
                 onClick={() => {
                   setMoreOpen(false);
                   setActivePanel(null);
                   setWorkbenchMode("custom");
                 }}
               >
-                切回原版侧栏
+                {gt("Turn off assistant mode")}
               </MenuRow>
             </div>
           </PopoverPopup>

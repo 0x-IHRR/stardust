@@ -451,7 +451,10 @@ export function AppSidebarLayout({
   const pathname = useLocation({ select: (location) => location.pathname });
   const panelAnimationsSuppressed = usePanelNavigationSuppression(pathname);
   const viewportWidth = useSyncExternalStore(subscribeToViewportWidth, readViewportWidth);
-  const phone = viewportWidth < 640 && routeHasComposer(pathname);
+  // The phone layout has no switch of its own, so phone browsers keep it. The desktop app shares
+  // storage with its settings switch, so a narrow window there follows the switch.
+  const phone =
+    viewportWidth < 640 && routeHasComposer(pathname) && (!isElectron || workbenchMode === "orca");
   const isMacosDesktop = isElectron && isMacPlatform(platformProfile.platform);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- marks <html> so workdeskGrid.css lays out the workbench's one grid (header row, controls, quota capsule) only while it is on
   useEffect(() => {

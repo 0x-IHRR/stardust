@@ -2368,7 +2368,7 @@ it("keeps the quota and the side-thread tabs and controls clickable at 1280, 144
         return ids;
       });
       const rail = q('[data-workdesk-tool="team"] svg')!;
-      expect(rail.getAttribute("data-stardust-icon")).toBe("users");
+      expect(rail.getAttribute("data-stardust-icon")).toBe("team-robot");
       expect(getComputedStyle(rail).strokeWidth).toBe("1.75px");
       expect(q('[data-workdesk-tool="automations"] svg.lucide-refresh-cw')).not.toBeNull();
       const newThread = q("[data-workdesk-new-thread] svg")!;
